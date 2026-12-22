@@ -3,7 +3,7 @@
  * Owns stores, windows (dashboard + notch), tray, hotkey, context capture,
  * the embedded LLM engine, model downloads and the Setup & Health state.
  */
-import { app, BrowserWindow, globalShortcut } from 'electron'
+import { app, BrowserWindow, globalShortcut, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import { IPC } from '@shared/ipc'
@@ -17,14 +17,21 @@ import {
 import type {
   ActiveWindowContext,
   ChatMessage,
+  CloudCredentialInfo,
+  CloudModelInfo,
+  CloudProviderId,
+  CloudTestResult,
   CompanionState,
   NotchPosition,
   Settings
 } from '@shared/types'
 import { SettingsStore } from './store/settings'
 import { ConversationStore } from './store/conversations'
+import { CloudCredentialStore } from './store/cloudCredentials'
 import { chatStream, checkStatus, listModels, OllamaUnavailableError, pullModel } from './services/ollama'
 import type { OllamaTagModel } from './services/ollama'
+import { cloudChatStream, listCloudModels as fetchCloudModels, sanitizeCloudError, testCloudConnection, evaluateCloudReadiness } from './services/cloud'
+import { cloudProviderById } from '@shared/constants'
 import { buildChatMessages } from './services/prompt'
 import { LlmEngine } from './llm/engine'
 import { getActiveWindow } from './services/activeWindow'
@@ -59,6 +66,8 @@ export class AppController {
   readonly settingsStore: SettingsStore
   readonly conversations: ConversationStore
   readonly engine = new LlmEngine()
+  /** Encrypted provider API keys (safeStorage) — main process only. */
+  readonly cloudCredentials: CloudCredentialStore
   private pulls = new Map<string, PullRequest>()
   private chats = new Map<string, ChatRequest>()
   private getReadyAbort: AbortController | null = null
@@ -88,6 +97,11 @@ export class AppController {
       this.broadcast(IPC.LlmStatePush, this.llmState())
       this.notifyUi()
     })
+    // Encrypted cloud API keys: one file per app, OS-backed encryption.
+    this.cloudCredentials = new CloudCredentialStore(
+      path.join(userDataDir, 'cloud-credentials.enc'),
+      safeStorage
+    )
   }
 
   readonly display: DisplayManager
@@ -391,7 +405,8 @@ export class AppController {
       ollamaStatus: this.ollamaStatus,
       hotkeyRegistered: this.hotkeyRegistered,
       micKnown: this.micKnown,
-      micOk: this.micOk
+      micOk: this.micOk,
+      cloudKeyConfigured: this.cloudCredentials.has(settings.cloudProvider)
     }
     return computeHealth(input)
   }
@@ -571,6 +586,64 @@ export class AppController {
       return
     }
 
+    // Cloud AI (v0.3): explicit user choice; NEVER a silent fallback.
+    if (settings.backend === 'cloud') {
+      const gate = evaluateCloudReadiness(settings, this.cloudCredentials.has(settings.cloudProvider))
+      if (!gate.ok) {
+        sender.send(IPC.ChatChunkPush, { requestId, content: '', done: true, error: gate.error })
+        return
+      }
+      const apiKey = this.cloudCredentials.get(settings.cloudProvider)
+      if (!apiKey) {
+        sender.send(IPC.ChatChunkPush, {
+          requestId,
+          content: '',
+          done: true,
+          error: 'No API key is saved for this provider yet. Add one in Settings → AI Provider.'
+        })
+        return
+      }
+      const messages = buildChatMessages(
+        buildSystemPrompt(settings.personality, settings.systemPrompt),
+        history,
+        userText,
+        context,
+        settings.shareContext
+      )
+      const abort = new AbortController()
+      this.chats.set(requestId, { controller: abort })
+      try {
+        await cloudChatStream(
+          {
+            provider: settings.cloudProvider,
+            apiKey,
+            model: settings.cloudModel,
+            messages: messages.map((m) => ({ role: m.role, content: m.content })),
+            temperature: 0.7
+          },
+          {
+            onChunk: (text) => {
+              sender.send(IPC.ChatChunkPush, { requestId, content: text, done: false })
+            },
+            onDone: (info) => {
+              sender.send(IPC.ChatChunkPush, { requestId, content: '', done: true, doneReason: info.doneReason })
+            }
+          },
+          { signal: abort.signal }
+        )
+      } catch (err) {
+        if (abort.signal.aborted) {
+          sender.send(IPC.ChatChunkPush, { requestId, content: '', done: true, doneReason: 'aborted' })
+          return
+        }
+        const cloudErr = sanitizeCloudError(err)
+        sender.send(IPC.ChatChunkPush, { requestId, content: '', done: true, error: cloudErr.message })
+      } finally {
+        this.chats.delete(requestId)
+      }
+      return
+    }
+
     // Advanced: user-provided Ollama backend.
     if (!settings.selectedModel) {
       sender.send(IPC.ChatChunkPush, {
@@ -638,6 +711,67 @@ export class AppController {
     }
     this.chats.get(requestId)?.controller.abort()
     this.chats.delete(requestId)
+  }
+
+  // ------------------------------------------------------- cloud AI (v0.3)
+
+  /**
+   * Encrypt + persist a provider API key. The renderer only ever gets a
+   * boolean + message — never the key, never key material.
+   */
+  saveCloudCredential(provider: string, apiKey: string): { ok: boolean; message?: string } {
+    if (!cloudProviderById(provider)) return { ok: false, message: 'Unknown provider.' }
+    const res = this.cloudCredentials.set(provider, apiKey)
+    if (res.ok) this.notifyUi()
+    return res
+  }
+
+  removeCloudCredential(provider: string): boolean {
+    if (!cloudProviderById(provider)) return false
+    const removed = this.cloudCredentials.remove(provider)
+    if (removed) this.notifyUi()
+    return removed
+  }
+
+  /**
+   * Per-provider credential status for the UI. Returns only booleans —
+   * no key material of any kind.
+   */
+  cloudCredentialStatus(provider?: string): CloudCredentialInfo[] {
+    const all = cloudProviderById(provider ?? '') ? [provider as CloudProviderId] : null
+    const providers = all ?? (['groq', 'openai', 'openrouter'] as CloudProviderId[])
+    return providers.map((p) => ({
+      provider: p,
+      status: this.cloudCredentials.has(p) ? 'configured' : this.cloudCredentials.isEncryptionAvailable() ? 'missing' : 'unavailable'
+    }))
+  }
+
+  /** GET /models via the stored key; only id/ownedBy metadata goes to the UI. */
+  async listCloudModels(
+    provider: string,
+    _sender: Electron.WebContents
+  ): Promise<{ ok: boolean; models: CloudModelInfo[]; message?: string; kind?: string }> {
+    const preset = cloudProviderById(provider)
+    if (!preset) return { ok: false, models: [], message: 'Unknown provider.', kind: 'error' }
+    const apiKey = this.cloudCredentials.get(preset.id)
+    if (!apiKey) {
+      return { ok: false, models: [], message: 'No API key saved for this provider yet.', kind: 'missing-key' }
+    }
+    try {
+      const models = await fetchCloudModels({ provider: preset.id, apiKey })
+      return { ok: true, models }
+    } catch (err) {
+      const cloudErr = sanitizeCloudError(err)
+      return { ok: false, models: [], message: cloudErr.message, kind: cloudErr.kind }
+    }
+  }
+
+  /** Real connectivity test (GET /models) with the stored key. */
+  async testCloudConnection(provider: string, _sender: Electron.WebContents): Promise<CloudTestResult> {
+    const preset = cloudProviderById(provider)
+    if (!preset) return { ok: false, message: 'Unknown provider.', kind: 'error' }
+    const apiKey = this.cloudCredentials.get(preset.id)
+    return testCloudConnection({ provider: preset.id, apiKey })
   }
 
   // ------------------------------------------------------------- ollama

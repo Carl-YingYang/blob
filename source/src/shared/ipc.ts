@@ -42,6 +42,13 @@ export const IPC = {
   HealthMicResult: 'blob:health:mic-result',
   HealthFix: 'blob:health:fix',
 
+  // cloud AI (v0.3) — credentials never cross IPC as plaintext
+  CloudSaveCredential: 'blob:cloud:credential:save',
+  CloudRemoveCredential: 'blob:cloud:credential:remove',
+  CloudCredentialStatus: 'blob:cloud:credential:status',
+  CloudListModels: 'blob:cloud:models:list',
+  CloudTestConnection: 'blob:cloud:test',
+
   // context (active window)
   ContextGet: 'blob:context:get',
   ContextRefresh: 'blob:context:refresh',

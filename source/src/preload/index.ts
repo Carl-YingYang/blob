@@ -83,6 +83,14 @@ const api: BlobApi = {
   notchMouseShape: (overShape) => ipcRenderer.invoke(IPC.NotchMouseShape, overShape),
   onNavigate: (cb) => subscribe<{ tab: string }>('blob:dashboard:navigate', (p) => cb(p.tab)),
 
+  // v0.3 — cloud AI (the API key is typed once and sent to main for
+  // encryption; nothing sensitive is ever returned across this bridge)
+  cloudSaveCredential: (provider, apiKey) => ipcRenderer.invoke(IPC.CloudSaveCredential, { provider, apiKey }),
+  cloudRemoveCredential: (provider) => ipcRenderer.invoke(IPC.CloudRemoveCredential, provider),
+  cloudCredentialStatus: (provider) => ipcRenderer.invoke(IPC.CloudCredentialStatus, provider),
+  cloudListModels: (provider) => ipcRenderer.invoke(IPC.CloudListModels, provider),
+  cloudTestConnection: (provider) => ipcRenderer.invoke(IPC.CloudTestConnection, provider),
+
   // smoke self-test hook (no-op in normal runs)
   smokeSpeechReport: (payload) => ipcRenderer.send('blob:smoke:speech', payload)
 }

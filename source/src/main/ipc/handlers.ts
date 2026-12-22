@@ -121,6 +121,37 @@ export function registerIpcHandlers(controller: AppController): void {
     return controller.fix(fix)
   })
 
+  // ---------------- cloud AI (v0.3) — keys never cross IPC as plaintext
+  ipcMain.handle(IPC.CloudSaveCredential, (_e: IpcMainInvokeEvent, args: { provider: string; apiKey: string }) => {
+    if (!args || typeof args.provider !== 'string' || typeof args.apiKey !== 'string') {
+      return { ok: false, message: 'Invalid request.' }
+    }
+    return controller.saveCloudCredential(args.provider, args.apiKey)
+  })
+
+  ipcMain.handle(IPC.CloudRemoveCredential, (_e: IpcMainInvokeEvent, provider: string) => {
+    if (typeof provider !== 'string') return false
+    return controller.removeCloudCredential(provider)
+  })
+
+  ipcMain.handle(IPC.CloudCredentialStatus, (_e: IpcMainInvokeEvent, provider?: string) => {
+    return controller.cloudCredentialStatus(provider)
+  })
+
+  ipcMain.handle(IPC.CloudListModels, (e: IpcMainInvokeEvent, provider: string) => {
+    if (typeof provider !== 'string') {
+      return { ok: false, models: [], message: 'Invalid request.', kind: 'error' }
+    }
+    return controller.listCloudModels(provider, e.sender)
+  })
+
+  ipcMain.handle(IPC.CloudTestConnection, (e: IpcMainInvokeEvent, provider: string) => {
+    if (typeof provider !== 'string') {
+      return { ok: false, message: 'Invalid request.', kind: 'error' }
+    }
+    return controller.testCloudConnection(provider, e.sender)
+  })
+
   // ---------------- context
   ipcMain.handle(IPC.ContextGet, () => controller.getContext())
   ipcMain.handle(IPC.ContextRefresh, () => controller.refreshContext())

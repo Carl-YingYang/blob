@@ -62,6 +62,10 @@ export default function SetupHealthScreen(): React.JSX.Element {
       await testMic()
       return
     }
+    if (c.fix === 'open-ai-settings') {
+      store.set({ dashboardTab: 'settings' })
+      return
+    }
     await window.blob.fixHealth(c.fix!)
     await refresh()
   }

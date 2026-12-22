@@ -1,4 +1,4 @@
-import type { CompanionState, DisplayMode, FaceState, Personality } from './types'
+import type { CloudProviderPreset, CompanionState, DisplayMode, FaceState, Personality } from './types'
 
 /** Default personality system prompt (editable in Settings). */
 export const DEFAULT_SYSTEM_PROMPT = `You are Blob, a friendly and approachable AI desktop buddy.
@@ -266,3 +266,38 @@ export function formatBytes(n: number | undefined): string {
   if (n < 1024 * 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB`
   return `${(n / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
+
+// ---------------- Cloud AI providers (v0.3) ----------------
+// Trusted presets only — no arbitrary user-supplied URLs in this version.
+
+export const CLOUD_PROVIDERS: CloudProviderPreset[] = [
+  {
+    id: 'groq',
+    label: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    signupUrl: 'https://console.groq.com/keys',
+    note: 'Very fast replies; has a generous free tier.'
+  },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    signupUrl: 'https://platform.openai.com/api-keys',
+    note: 'The well-known option; paid usage.'
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    signupUrl: 'https://openrouter.ai/keys',
+    note: 'One key, many models from different companies.'
+  }
+]
+
+export function cloudProviderById(id: string): CloudProviderPreset | undefined {
+  return CLOUD_PROVIDERS.find((p) => p.id === id)
+}
+
+/** First-use consent text (shown in Settings before cloud can be used). */
+export const CLOUD_CONSENT_TEXT =
+  'I understand that when Cloud AI is selected, my messages (plus the conversation history in the prompt, and active-app context only if that setting is on) are sent to the selected provider over the internet, that the provider handles them under its own privacy policy, that it may charge for usage, and that Blob stays fully usable offline with its built-in engine.'

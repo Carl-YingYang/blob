@@ -3,7 +3,7 @@ import path from 'node:path'
 import { DEFAULT_HOTKEY, DEFAULT_PERSONALITY, DEFAULT_SYSTEM_PROMPT, llmModelById } from '@shared/constants'
 import type { Settings } from '@shared/types'
 
-const SETTINGS_VERSION = 2
+const SETTINGS_VERSION = 3
 
 export const DEFAULT_SETTINGS: Settings = {
   buddyName: 'Blob',
@@ -31,7 +31,12 @@ export const DEFAULT_SETTINGS: Settings = {
   notchPosition: 'top-center',
   notchAlwaysOnTop: false,
   dashboardAlwaysOnTop: false,
-  setupDismissed: false
+  setupDismissed: false,
+  // v0.3 — Cloud AI. NEVER store API keys here; they live encrypted in
+  // cloud-credentials.enc (see cloudCredentials.ts).
+  cloudProvider: 'groq',
+  cloudModel: '',
+  cloudConsentAcknowledged: false
 }
 
 function isThemeMode(v: unknown): v is Settings['theme'] {
@@ -71,7 +76,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (typeof src.whisperDownloaded === 'boolean') out.whisperDownloaded = src.whisperDownloaded
   if (typeof src.kokoroDownloaded === 'boolean') out.kokoroDownloaded = src.kokoroDownloaded
   // v0.2 fields
-  if (src.backend === 'embedded' || src.backend === 'ollama') out.backend = src.backend
+  if (src.backend === 'embedded' || src.backend === 'ollama' || src.backend === 'cloud') out.backend = src.backend
   if (typeof src.llmModelId === 'string' && llmModelById(src.llmModelId)) out.llmModelId = src.llmModelId
   if (src.personality === 'playful' || src.personality === 'chill' || src.personality === 'professional') {
     out.personality = src.personality
@@ -90,6 +95,14 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (typeof src.notchAlwaysOnTop === 'boolean') out.notchAlwaysOnTop = src.notchAlwaysOnTop
   if (typeof src.dashboardAlwaysOnTop === 'boolean') out.dashboardAlwaysOnTop = src.dashboardAlwaysOnTop
   if (typeof src.setupDismissed === 'boolean') out.setupDismissed = src.setupDismissed
+  // v0.3 fields
+  if (src.cloudProvider === 'groq' || src.cloudProvider === 'openai' || src.cloudProvider === 'openrouter') {
+    out.cloudProvider = src.cloudProvider
+  }
+  if (typeof src.cloudModel === 'string' && src.cloudModel.length <= 200) {
+    out.cloudModel = src.cloudModel.trim()
+  }
+  if (typeof src.cloudConsentAcknowledged === 'boolean') out.cloudConsentAcknowledged = src.cloudConsentAcknowledged
   return out
 }
 

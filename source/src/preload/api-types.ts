@@ -91,6 +91,13 @@ export interface BlobApi {
   notchMouseShape(overShape: boolean): Promise<boolean>
   onNavigate(cb: (tab: string) => void): Unsubscribe
 
+  // v0.3 — cloud AI (keys NEVER cross IPC; only booleans/status come back)
+  cloudSaveCredential(provider: string, apiKey: string): Promise<{ ok: boolean; message?: string }>
+  cloudRemoveCredential(provider: string): Promise<boolean>
+  cloudCredentialStatus(provider?: string): Promise<import('@shared/types').CloudCredentialInfo[]>
+  cloudListModels(provider: string): Promise<{ ok: boolean; models: import('@shared/types').CloudModelInfo[]; message?: string; kind?: string }>
+  cloudTestConnection(provider: string): Promise<import('@shared/types').CloudTestResult>
+
   // smoke self-test (used only by the build pipeline)
   smokeSpeechReport(payload: unknown): void
 }

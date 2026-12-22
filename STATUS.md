@@ -1,7 +1,21 @@
-# STATUS — Blob v0.2.0 (build of 2026-12-22)
+# STATUS — Blob v0.3.0 (build of 2026-12-22)
 
 Honest record of what was built, what was verified, and what NEEDS HUMAN CHECK.
 (Honesty rule: nothing below is claimed as verified unless it was actually run.)
+
+## Completed functionality (v0.3 additions: Cloud AI)
+
+| Requirement | State |
+|---|---|
+| Third backend `cloud` (Groq / OpenAI / OpenRouter, OpenAI-compatible) | Complete |
+| API keys encrypted via Electron safeStorage, separate `cloud-credentials.enc`, atomic writes, no plaintext fallback | Complete (unit-tested incl. corruption + refusal cases) |
+| Keys never in settings.json / IPC / logs; only booleans cross IPC | Complete (tested) |
+| /models retrieval + manual model-ID fallback | Complete (stub-tested) |
+| Real connection test with clear status kinds | Complete (stub-tested) |
+| SSE streaming chat (`choices[0].delta.content`, partial chunks, [DONE], abort) | Complete (stub-tested) |
+| First-use consent gate; NO automatic cloud→local fallback | Complete (tested) |
+| Settings UI: provider selector, key save/clear/remove, test, model fetch/manual | Complete (all controls wired to main-process ops) |
+| Privacy/README/ARCHITECTURE docs updated | Complete |
 
 ## Completed functionality (v0.2)
 
@@ -34,7 +48,7 @@ Honest record of what was built, what was verified, and what NEEDS HUMAN CHECK.
 | Check | Result |
 |---|---|
 | `tsc --noEmit` (strict, whole repo) | PASS, 0 errors |
-| `vitest run` | PASS: 10 files, **78/78 tests** — NDJSON parser, stub-Ollama integration, settings sanitize, hotkeys, active-window parser, context privacy gate, state machine, pull-progress merge, display targets, catalog regression, **downloader (allowlist, disk check, full download+checksum, wrong-checksum rejection, Range resume, mid-download cancel keeping .part, HTTP errors, progress events)**, **setup & health states**, **display modes**, **notch position math**, **voice-load RAM decisions**, **personality prompts**, **ThinkFilter** |
+| `vitest run` | PASS: 12 files, **118/118 tests** (78 v0.2 + 40 v0.3 cloud) — NDJSON parser, stub-Ollama integration, settings sanitize, hotkeys, active-window parser, context privacy gate, state machine, pull-progress merge, display targets, catalog regression, **downloader (allowlist, disk check, full download+checksum, wrong-checksum rejection, Range resume, mid-download cancel keeping .part, HTTP errors, progress events)**, **setup & health states**, **display modes**, **notch position math**, **voice-load RAM decisions**, **personality prompts**, **ThinkFilter** |
 | `electron-vite build` | PASS (main + llm-worker + preload + renderer + 2 speech workers) |
 | Headless boot smoke (xvfb) | PASS (`SMOKE_OK`): dashboard + notch created, settings persisted, hardware detected, Ollama honestly `not-installed`, hotkey-conflict path exercised |
 | Speech round-trip smoke (v0.1 infrastructure, re-verified) | PASS: Kokoro generated → Whisper transcribed correctly (both models downloaded from HF in-sandbox) |

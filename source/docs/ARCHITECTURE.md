@@ -1,4 +1,4 @@
-# Blob Architecture (v0.2.0)
+# Blob Architecture (v0.3.0)
 
 Blob is an Electron application with a strict process separation. One sentence
 per boundary: the main process owns everything that touches the OS or the
@@ -56,6 +56,32 @@ a typed, allowlisted wall between them.
 - The llama.cpp native binding (`@node-llama-cpp/<platform>`, MIT, CPU build) and
   the worker script are **asar-unpacked** so the `.node` binary and the package's
   ESM imports load from real files.
+
+### Cloud AI service (`services/cloud.ts`, v0.3)
+
+- Optional third backend (`settings.backend === 'cloud'`). Trusted presets only:
+  Groq, OpenAI, OpenRouter (`CLOUD_PROVIDERS` in shared/constants). The service
+  pins requests to those three base URLs (`assertTrustedUrl`) — no arbitrary
+  user URLs.
+- Chat: `POST /chat/completions` with `stream: true`; an incremental, unit-tested
+  SSE parser handles partial chunks, multiple events per chunk, CRLF, multiple
+  data lines and `[DONE]`; content comes from `choices[0].delta.content`.
+- Cancellation via AbortController (Stop button); stale requests cannot touch
+  the current conversation (requestId-scoped).
+- Errors are classified (401/403/429/5xx/network/timeout) and SANITIZED before
+  reaching the renderer: no headers, no key material, no raw bodies.
+- `evaluateCloudReadiness()` gates chat: explicit consent → stored key →
+  selected model. There is NO automatic fallback to local engines.
+
+### Cloud credential store (`store/cloudCredentials.ts`, v0.3)
+
+- Provider API keys are encrypted with Electron `safeStorage` (DPAPI on
+  Windows) and stored in `userData/cloud-credentials.enc`, separate from
+  settings.json, written atomically (temp + rename).
+- Decryption happens only in the main process, only when a cloud request needs
+  the key; `getSettings()` and every IPC surface return only booleans/status.
+- If encryption is unavailable, saving REFUSES (no plaintext fallback). A
+  corrupted file is moved aside (`.corrupt`) and treated as empty.
 
 ### Downloader (`services/downloader.ts`)
 

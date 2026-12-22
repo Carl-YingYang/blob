@@ -88,7 +88,8 @@ export interface ChatChunk {
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type SttLanguage = 'auto' | 'en' | 'tl'
 export type Personality = 'playful' | 'chill' | 'professional'
-export type BackendKind = 'embedded' | 'ollama'
+export type BackendKind = 'embedded' | 'ollama' | 'cloud'
+export type CloudProviderId = 'groq' | 'openai' | 'openrouter'
 export type DisplayMode = 'dashboard' | 'both' | 'notch'
 export type NotchPosition = 'top-center' | 'top-left' | 'top-right' | 'bottom-center'
 
@@ -119,6 +120,13 @@ export interface Settings {
   notchAlwaysOnTop: boolean
   dashboardAlwaysOnTop: boolean
   setupDismissed: boolean
+  // v0.3 additions (Cloud AI). NOTE: no API key lives here — keys are stored
+  // encrypted (safeStorage) in cloud-credentials.enc via the main process.
+  cloudProvider: CloudProviderId
+  /** Selected cloud model ID (fetched from the provider or entered manually). */
+  cloudModel: string
+  /** Explicit acknowledgement that AI messages will leave the PC. */
+  cloudConsentAcknowledged: boolean
 }
 
 export interface SavedConversation {
@@ -191,4 +199,45 @@ export interface LlmCatalogItem {
   minRamGB: number
   recommended: boolean
   note: string
+}
+
+// ---------------- Cloud AI (v0.3) ----------------
+
+export interface CloudProviderPreset {
+  id: CloudProviderId
+  label: string
+  baseUrl: string
+  signupUrl: string
+  note: string
+}
+
+/** Only metadata ever returned to the renderer — never the API key. */
+export interface CloudModelInfo {
+  id: string
+  ownedBy?: string
+}
+
+export type CloudCredentialStatus = 'missing' | 'configured' | 'unavailable'
+
+export interface CloudTestResult {
+  ok: boolean
+  /** Human-readable, sanitized status for the UI. */
+  message: string
+  /** Machine-readable kind so the UI can color states without parsing text. */
+  kind:
+    | 'connected'
+    | 'missing-key'
+    | 'invalid-key'
+    | 'forbidden'
+    | 'rate-limited'
+    | 'provider-down'
+    | 'network'
+    | 'timeout'
+    | 'no-models'
+    | 'error'
+}
+
+export interface CloudCredentialInfo {
+  provider: CloudProviderId
+  status: CloudCredentialStatus
 }

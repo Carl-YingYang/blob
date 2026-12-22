@@ -1,4 +1,35 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+out/
+dist_electron/
+/dist_electron/
+.vite/
 
 # Packaged Windows build and delivery files
 /windows-portable/
 /delivery/
+
+# Environment files — NEVER commit real secrets (.env.example is allowed)
+.env
+.env.*
+!.env.example
+
+# Local credential files (encrypted cloud API keys live in Electron's
+# userData folder at runtime — the patterns below are just belt & braces)
+*cloud-credentials.enc*
+*cloud-credentials*.corrupt
+*.pem
+*.key
+
+# Logs and temp files
+*.log
+npm-debug.log*
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

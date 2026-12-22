@@ -1,6 +1,6 @@
 # Blob
 
-**Blob** is a free, fully local AI desktop buddy for Windows. A **built-in brain**
+**Blob** is a free, local-first AI desktop buddy for Windows. A **built-in brain**
 (llama.cpp inside the app — no other program to install), local Whisper
 speech-to-text, local Kokoro text-to-speech, a cute original mascot, and a
 professional dashboard. It is a buddy, not an agent: it never clicks, types,
@@ -29,8 +29,14 @@ PRESS → SPEAK → TRANSCRIBE → THINK → RESPOND → SPEAK      (all of it l
   after interruption, SHA-256 verification, free-disk-space check, cancel/retry**.
   Downloads are user-initiated from a fixed host allowlist.
 - 🔒 Privacy: context sharing (active app + window title ONLY) is **OFF by
-  default**; conversation memory is memory-only by default; delete controls included.
+  default**; conversation memory is memory-only by default; delete controls
+  included; Cloud AI is opt-in with a first-use consent gate (see
+  `docs/PRIVACY.md` §11).
 - 🦙 Optional **Advanced: use my own Ollama** backend (kept, not required).
+- ☁️ Optional **Cloud AI (v0.3)**: bring your own Groq / OpenAI / OpenRouter key.
+  Keys are encrypted with Electron safeStorage (OS-backed) and never stored in
+  plaintext; an explicit consent screen explains that messages leave the PC.
+  Cloud is never a silent fallback — the local engine stays the default.
 - 🎭 Personality: Playful / Chill / Professional; editable system prompt; honest
   "small model" note in the UI; English UI, English voices (Kokoro has no Tagalog
   voice — documented).

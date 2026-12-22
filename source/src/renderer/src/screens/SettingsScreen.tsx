@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { DEFAULT_HOTKEY, DEFAULT_SYSTEM_PROMPT, MODEL_LIMITS_NOTE, formatBytes } from '@shared/constants'
-import type { DisplayMode, NotchPosition, OllamaStatus, Personality, Settings, SttLanguage } from '@shared/types'
+import { DEFAULT_HOTKEY, DEFAULT_SYSTEM_PROMPT, MODEL_LIMITS_NOTE, CLOUD_PROVIDERS, CLOUD_CONSENT_TEXT, formatBytes } from '@shared/constants'
+import type { CloudCredentialInfo, CloudModelInfo, CloudProviderId, CloudTestResult, DisplayMode, NotchPosition, OllamaStatus, Personality, Settings, SttLanguage } from '@shared/types'
 import type { LlmCatalogItem, TagModelLite } from '@preload/api-types'
 import { store } from '../store'
 import { BlobFace } from '../components/BlobFace/BlobFace'
@@ -98,32 +98,69 @@ export default function SettingsScreen(): React.JSX.Element {
         </p>
       </div>
 
-      <h2>AI (built-in brain)</h2>
+      <h2>AI Provider</h2>
       <div className="card">
-        {llmModels.map((m) => (
-          <div key={m.id} className="row spread" style={{ padding: '6px 0' }}>
-            <span>
-              <b>{m.label}</b>{' '}
-              <span className="muted">
-                ~{formatBytes(m.sizeBytes)} · {m.license} · {m.note}
-              </span>
-            </span>
-            <button
-              className={settings.llmModelId === m.id ? 'small primary' : 'small'}
-              disabled={settings.llmModelId === m.id}
-              onClick={() => update({ llmModelId: m.id })}
-            >
-              {settings.llmModelId === m.id ? 'Selected' : 'Use'}
-            </button>
-          </div>
-        ))}
-        <p className="muted">
-          Switching models: download happens in Setup &amp; Health (one tap, with progress + resume).
-        </p>
-        <p className="muted" style={{ marginTop: 6 }}>
-          {MODEL_LIMITS_NOTE}
+        <div className="row wrap">
+          <button
+            className={settings.backend === 'embedded' ? 'primary' : ''}
+            onClick={() => update({ backend: 'embedded' })}
+          >
+            Built-in AI (private, offline)
+          </button>
+          <button
+            className={settings.backend === 'cloud' ? 'primary' : ''}
+            onClick={() => update({ backend: 'cloud' })}
+          >
+            Cloud AI (needs internet)
+          </button>
+          <button
+            className={settings.backend === 'ollama' ? 'primary' : ''}
+            onClick={() => update({ backend: 'ollama' })}
+          >
+            Ollama (Advanced)
+          </button>
+        </div>
+        <p className="muted" style={{ marginTop: 8 }}>
+          {settings.backend === 'cloud'
+            ? 'Cloud AI sends your messages to the provider you pick below. Your API key is stored encrypted on this PC and is never sent anywhere except to that provider.'
+            : settings.backend === 'ollama'
+              ? 'Advanced mode: Blob talks to a locally installed Ollama service instead of its built-in engine.'
+              : 'Blob uses its built-in engine — everything stays on this PC. You can always switch below; nothing is downloaded or changed automatically.'}
         </p>
       </div>
+
+      {settings.backend === 'embedded' && (
+        <>
+          <h2>AI (built-in brain)</h2>
+          <div className="card">
+            {llmModels.map((m) => (
+              <div key={m.id} className="row spread" style={{ padding: '6px 0' }}>
+                <span>
+                  <b>{m.label}</b>{' '}
+                  <span className="muted">
+                    ~{formatBytes(m.sizeBytes)} · {m.license} · {m.note}
+                  </span>
+                </span>
+                <button
+                  className={settings.llmModelId === m.id ? 'small primary' : 'small'}
+                  disabled={settings.llmModelId === m.id}
+                  onClick={() => update({ llmModelId: m.id })}
+                >
+                  {settings.llmModelId === m.id ? 'Selected' : 'Use'}
+                </button>
+              </div>
+            ))}
+            <p className="muted">
+              Switching models: download happens in Setup &amp; Health (one tap, with progress + resume).
+            </p>
+            <p className="muted" style={{ marginTop: 6 }}>
+              {MODEL_LIMITS_NOTE}
+            </p>
+          </div>
+        </>
+      )}
+
+      {settings.backend === 'cloud' && <CloudCard settings={settings} update={update} />}
 
       <h2>Personality</h2>
       <div className="card">
@@ -409,5 +446,240 @@ function VoiceButtons(p: {
         {micTest && <span className="muted">{micTest}</span>}
       </div>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------- Cloud AI
+
+const CLOUD_STATUS_LABELS: Record<CloudTestResult['kind'], { label: string; pill: string }> = {
+  connected: { label: 'Connected', pill: 'ready' },
+  'missing-key': { label: 'Not configured', pill: 'missing' },
+  'invalid-key': { label: 'Invalid API key', pill: 'missing' },
+  forbidden: { label: 'No permission', pill: 'missing' },
+  'rate-limited': { label: 'Rate limited', pill: 'warning' },
+  'provider-down': { label: 'Provider unavailable', pill: 'warning' },
+  network: { label: 'Network unavailable', pill: 'warning' },
+  timeout: { label: 'Timed out', pill: 'warning' },
+  'no-models': { label: 'Connected (no models listed)', pill: 'ready' },
+  error: { label: 'Error', pill: 'missing' }
+}
+
+/**
+ * Cloud AI card — every control talks to a real main-process operation
+ * (save/remove encrypted key, real connection test, real /models fetch).
+ * The API key input is password-style and CLEARED after a successful save;
+ * only booleans/status ever come back from main.
+ */
+function CloudCard(p: { settings: Settings; update: (patch: Partial<Settings>) => void }): React.JSX.Element {
+  const provider = p.settings.cloudProvider
+  const preset = CLOUD_PROVIDERS.find((x) => x.id === provider) ?? CLOUD_PROVIDERS[0]
+  const [creds, setCreds] = useState<CloudCredentialInfo[]>([])
+  const [keyInput, setKeyInput] = useState('')
+  const [saveState, setSaveState] = useState<string | null>(null)
+  const [test, setTest] = useState<CloudTestResult | null>(null)
+  const [testing, setTesting] = useState(false)
+  const [models, setModels] = useState<CloudModelInfo[] | null>(null)
+  const [modelsMsg, setModelsMsg] = useState<string | null>(null)
+  const [fetching, setFetching] = useState(false)
+  const [manualModel, setManualModel] = useState('')
+
+  const refreshCreds = useCallback(async (): Promise<void> => {
+    setCreds(await window.blob.cloudCredentialStatus())
+  }, [])
+
+  useEffect(() => {
+    void refreshCreds()
+    setTest(null)
+    setModels(null)
+    setModelsMsg(null)
+  }, [provider, refreshCreds])
+
+  const credStatus = creds.find((c) => c.provider === provider)?.status ?? 'missing'
+  const configured = credStatus === 'configured'
+
+  const saveKey = async (): Promise<void> => {
+    setSaveState(null)
+    const res = await window.blob.cloudSaveCredential(provider, keyInput)
+    if (res.ok) {
+      setKeyInput('') // clear immediately after a successful save
+      setSaveState('Key saved (encrypted on this PC).')
+      setTest(null)
+    } else {
+      setSaveState(res.message ?? 'Could not save the key.')
+    }
+    await refreshCreds()
+  }
+
+  const removeKey = async (): Promise<void> => {
+    await window.blob.cloudRemoveCredential(provider)
+    setSaveState('Key removed from this PC.')
+    setTest(null)
+    setModels(null)
+    await refreshCreds()
+  }
+
+  const runTest = async (): Promise<void> => {
+    setTesting(true)
+    try {
+      setTest(await window.blob.cloudTestConnection(provider))
+    } finally {
+      setTesting(false)
+    }
+  }
+
+  const fetchModels = async (): Promise<void> => {
+    setFetching(true)
+    setModelsMsg(null)
+    try {
+      const res = await window.blob.cloudListModels(provider)
+      if (res.ok && res.models.length > 0) {
+        setModels(res.models)
+        setModelsMsg(`Found ${res.models.length} models — pick one below.`)
+      } else {
+        setModelsMsg(res.message ?? 'No models returned. You can type a model ID manually below.')
+      }
+    } finally {
+      setFetching(false)
+    }
+  }
+
+  const testPill = test ? CLOUD_STATUS_LABELS[test.kind] : null
+
+  return (
+    <>
+      <h2>Cloud AI</h2>
+      <div className="card">
+        <div className="row spread" style={{ padding: '4px 0' }}>
+          <span>Provider</span>
+          <select
+            value={provider}
+            onChange={(e) => p.update({ cloudProvider: e.target.value as CloudProviderId })}
+          >
+            {CLOUD_PROVIDERS.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="muted">
+          {preset.note} Get a key at{' '}
+          <a href={preset.signupUrl} style={{ color: 'var(--primary)' }}>
+            {preset.signupUrl.replace('https://', '')}
+          </a>
+          . The key is stored encrypted on this PC (never in plain text, never in your settings file).
+        </p>
+
+        <div className="row spread" style={{ padding: '8px 0 4px' }}>
+          <span>
+            API key{' '}
+            <span className={`pill ${configured ? 'ready' : credStatus === 'unavailable' ? 'warning' : 'missing'}`}>
+              {configured ? 'Configured' : credStatus === 'unavailable' ? 'Encryption unavailable' : 'Not configured'}
+            </span>
+          </span>
+          {configured && (
+            <button className="small danger" onClick={() => void removeKey()}>
+              Remove key
+            </button>
+          )}
+        </div>
+        <div className="row wrap" style={{ marginTop: 6 }}>
+          <input
+            type="password"
+            placeholder={configured ? 'Type a new key to replace the saved one' : 'Paste your API key here'}
+            value={keyInput}
+            onChange={(e) => setKeyInput(e.target.value)}
+            style={{ flex: 1, minWidth: 240 }}
+            autoComplete="off"
+            spellCheck={false}
+          />
+          <button className="primary" onClick={() => void saveKey()} disabled={keyInput.trim().length === 0}>
+            Save key
+          </button>
+        </div>
+        {saveState && (
+          <p className="muted" style={{ marginTop: 6 }}>
+            {saveState}
+          </p>
+        )}
+
+        <div className="row wrap" style={{ marginTop: 10 }}>
+          <button className="small primary" onClick={() => void runTest()} disabled={testing || !configured}>
+            {testing ? 'Connecting…' : 'Test connection'}
+          </button>
+          {testPill && (
+            <span className={`pill ${testPill.pill}`}>{test ? testPill.label : ''}</span>
+          )}
+          {test && <span className="muted">{test.message}</span>}
+        </div>
+
+        <div className="row spread" style={{ padding: '10px 0 4px' }}>
+          <span>Model</span>
+          <span className="model-tag">{p.settings.cloudModel || 'none selected'}</span>
+        </div>
+        <div className="row wrap" style={{ marginTop: 4 }}>
+          <button className="small" onClick={() => void fetchModels()} disabled={fetching || !configured}>
+            {fetching ? 'Fetching…' : 'Fetch models'}
+          </button>
+          {models !== null && models.length > 0 && (
+            <select
+              value={p.settings.cloudModel}
+              onChange={(e) => p.update({ cloudModel: e.target.value })}
+              style={{ minWidth: 260 }}
+            >
+              <option value="">Choose a model…</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.id}
+                  {m.ownedBy ? ` (${m.ownedBy})` : ''}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+        {modelsMsg && (
+          <p className="muted" style={{ marginTop: 4 }}>
+            {modelsMsg}
+          </p>
+        )}
+        <div className="row wrap" style={{ marginTop: 6 }}>
+          <input
+            type="text"
+            placeholder="…or type a model ID manually (e.g. llama-3.1-8b-instant)"
+            value={manualModel}
+            onChange={(e) => setManualModel(e.target.value)}
+            style={{ flex: 1, minWidth: 240 }}
+            spellCheck={false}
+          />
+          <button
+            className="small"
+            disabled={manualModel.trim().length === 0}
+            onClick={() => {
+              p.update({ cloudModel: manualModel.trim() })
+              setManualModel('')
+            }}
+          >
+            Use this model
+          </button>
+        </div>
+
+        <div className="row" style={{ marginTop: 12, alignItems: 'flex-start' }}>
+          <input
+            type="checkbox"
+            id="cloud-consent"
+            checked={p.settings.cloudConsentAcknowledged}
+            onChange={(e) => p.update({ cloudConsentAcknowledged: e.target.checked })}
+            style={{ marginTop: 3 }}
+          />
+          <label htmlFor="cloud-consent" className="muted" style={{ flex: 1 }}>
+            <b>Required before first use:</b> {CLOUD_CONSENT_TEXT}
+          </label>
+        </div>
+        <p className="muted" style={{ marginTop: 6 }}>
+          Microphone and speech processing stay on this PC in this version. Without your OK, Blob will not send
+          anything to the cloud — and it never switches between engines by itself.
+        </p>
+      </div>
+    </>
   )
 }

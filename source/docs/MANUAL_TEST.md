@@ -1,4 +1,4 @@
-# Blob — Manual Testing Checklist (v0.2.0)
+# Blob — Manual Testing Checklist (v0.3.0)
 
 Do the tests in order on a real Windows machine (8 GB RAM is the acceptance
 target). Write down what happened. "Verified in CI" means it was already proven
@@ -65,7 +65,20 @@ that NEEDS HUMAN CHECK.
 - [ ] Do not see a mic permission prompt until you press 🎙 for the first time.
 - Result: ________________________________________
 
+## Test I — Cloud AI (v0.3, optional; needs a real provider key)
+- [ ] Settings → AI Provider → "Cloud AI" → provider selector shows Groq / OpenAI / OpenRouter with the documented base URLs.
+- [ ] Paste a REAL key → Save → the input field CLEARS, status becomes "Configured", and `%APPDATA%\Blob\cloud-credentials.enc` exists while `settings.json` contains NO key.
+- [ ] Remove key → status back to "Not configured"; the .enc file no longer contains the provider entry.
+- [ ] Test connection with a good key → "Connected" + model count. With a deliberately wrong key → "Invalid API key" in plain words (no stack traces, no key echo).
+- [ ] Fetch models → dropdown fills from the provider; pick one. Manual model ID entry also works when the fetch fails.
+- [ ] First cloud chat without ticking the consent box → Blob refuses with a clear explanation and sends NOTHING.
+- [ ] Tick consent → send a message → the reply streams into the chat UI; Stop mid-reply stops it.
+- [ ] Disconnect the internet → cloud chat gives a friendly "no internet" error; switch to Built-in AI → chat works offline again (no automatic switching ever happens).
+- [ ] While cloud mode is active, the same hotkey/Stop/Retry/Clear behavior as local mode.
+- Result: ________________________________________
+
 ## Known-good from CI (do not need re-testing, but note anomalies)
 - Embedded engine loads Qwen3 GGUF and streams replies (proven on Linux CI in dev mode AND inside the packaged app with asar-unpacked binaries).
 - Downloader resume/checksum/cancel/disk-check (unit-tested against a stub server).
+- Cloud AI: credential encryption/roundtrip/corruption/refusal cases, SSE parsing (partial chunks/CRLF/[DONE]), provider error classification (401/429/5xx/network), consent gate, streaming + abort + truncated-stream handling (118 unit tests against a local stub server; NO real provider calls were made).
 - Whisper+Kokoro round trip (proven on Linux CI).

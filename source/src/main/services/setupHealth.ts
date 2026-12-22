@@ -16,6 +16,8 @@ export interface HealthInput {
   hotkeyRegistered: boolean
   micKnown: boolean
   micOk: boolean
+  /** v0.3: true when the selected cloud provider has a stored (encrypted) key. */
+  cloudKeyConfigured?: boolean
 }
 
 /** Pure health computation — unit tested. */
@@ -36,6 +38,21 @@ export function computeHealth(input: HealthInput): HealthReport {
         : 'Not downloaded yet. Blob needs it for chat.',
       fix: ready ? undefined : 'download-llm',
       fixLabel: ready ? undefined : 'Download',
+      optional: false
+    })
+  } else if (s.backend === 'cloud') {
+    const ready =
+      input.cloudKeyConfigured === true && s.cloudConsentAcknowledged && s.cloudModel.trim().length > 0
+    components.push({
+      id: 'brain-cloud',
+      label: 'Brain (Cloud AI — sends messages to the provider)',
+      emoji: '☁️',
+      status: ready ? 'ready' : 'missing',
+      detail: ready
+        ? `${s.cloudProvider} with model "${s.cloudModel}". Messages leave this PC when you chat.`
+        : 'Cloud AI needs: a saved API key, a chosen model, and your one-time OK in Settings.',
+      fix: ready ? undefined : 'open-ai-settings',
+      fixLabel: ready ? undefined : 'Open AI settings',
       optional: false
     })
   } else {
