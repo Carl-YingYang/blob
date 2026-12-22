@@ -1,4 +1,4 @@
-# Blob Architecture (v0.3.0)
+# Blob Architecture (v0.3.1)
 
 Blob is an Electron application with a strict process separation. One sentence
 per boundary: the main process owns everything that touches the OS or the
@@ -56,6 +56,17 @@ a typed, allowlisted wall between them.
 - The llama.cpp native binding (`@node-llama-cpp/<platform>`, MIT, CPU build) and
   the worker script are **asar-unpacked** so the `.node` binary and the package's
   ESM imports load from real files.
+
+### Speech workers' ONNX runtime loading (v0.3.1 fix)
+
+- The ORT wasm runtime files are copied by `scripts/copy-wasm.mjs` into
+  `src/renderer/src/workers/wasm/` (source-managed, NOT `/public`) and
+  imported by `workers/ortWasmUrls.ts` with Vite `?url`, resolved to absolute
+  URLs and passed as `env.backends.onnx.wasm.wasmPaths = { wasm, mjs }`.
+- Rationale: Vite refuses ES-module imports from `/public` (HTTP 500 in dev),
+  which previously killed the wasm backend ("no available backend found").
+  transformers.js 3.8.1 and kokoro-js 1.2.1 share the same onnxruntime-web
+  singleton, so one configuration covers both workers.
 
 ### Cloud AI service (`services/cloud.ts`, v0.3)
 
