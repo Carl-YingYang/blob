@@ -1,0 +1,392 @@
+Blob dependency license inventory
+Generated: 2026-12-22T09:59:59.412Z
+Packages: 388
+
+@babel/code-frame@7.29.20 | MIT | https://babel.dev/docs/en/next/babel-code-frame
+@babel/compat-data@7.29.17 | MIT
+@babel/core@7.29.21 | MIT | https://babel.dev/docs/en/next/babel-core
+@babel/core/semver@6.3.2 | ISC
+@babel/generator@7.29.21 | MIT | https://babel.dev/docs/en/next/babel-generator
+@babel/helper-compilation-targets@7.29.17 | MIT
+@babel/helper-compilation-targets/semver@6.3.2 | ISC
+@babel/helper-globals@7.29.17 | MIT
+@babel/helper-module-imports@7.29.17 | MIT | https://babel.dev/docs/en/next/babel-helper-module-imports
+@babel/helper-module-transforms@7.29.20 | MIT | https://babel.dev/docs/en/next/babel-helper-module-transforms
+@babel/helper-plugin-utils@7.29.17 | MIT | https://babel.dev/docs/en/next/babel-helper-plugin-utils
+@babel/helper-string-parser@7.29.20 | MIT | https://babel.dev/docs/en/next/babel-helper-string-parser
+@babel/helper-validator-identifier@7.29.20 | MIT
+@babel/helper-validator-option@7.29.17 | MIT
+@babel/helpers@7.29.20 | MIT | https://babel.dev/docs/en/next/babel-helpers
+@babel/parser@7.29.21 | MIT | https://babel.dev/docs/en/next/babel-parser
+@babel/plugin-transform-arrow-functions@7.29.17 | MIT | https://babel.dev/docs/en/next/babel-plugin-transform-arrow-functions
+@babel/template@7.29.17 | MIT | https://babel.dev/docs/en/next/babel-template
+@babel/traverse@7.29.20 | MIT | https://babel.dev/docs/en/next/babel-traverse
+@babel/types@7.29.20 | MIT | https://babel.dev/docs/en/next/babel-types
+@electron-internal/extract-zip@1.0.11 | MIT
+@electron/asar@3.4.1 | MIT | https://github.com/electron/asar
+@electron/asar/balanced-match@1.0.2 | MIT | https://github.com/juliangruber/balanced-match
+@electron/asar/brace-expansion@1.1.22 | MIT | https://github.com/juliangruber/brace-expansion
+@electron/asar/minimatch@3.1.5 | ISC
+@electron/fuses@1.8.0 | MIT | https://github.com/electron/fuses#readme
+@electron/fuses/fs-extra@9.1.0 | MIT | https://github.com/jprichardson/node-fs-extra
+@electron/get@5.1.1 | MIT
+@electron/notarize@2.5.0 | MIT | https://github.com/electron/notarize#readme
+@electron/notarize/fs-extra@9.1.0 | MIT | https://github.com/jprichardson/node-fs-extra
+@electron/osx-sign@1.3.3 | BSD-2-Clause | https://github.com/electron/osx-sign
+@electron/osx-sign/isbinaryfile@4.0.10 | MIT
+@electron/rebuild@4.2.1 | MIT | https://github.com/electron/rebuild
+@electron/universal@2.0.3 | MIT
+@electron/universal/balanced-match@1.0.2 | MIT | https://github.com/juliangruber/balanced-match
+@electron/universal/brace-expansion@2.1.8 | MIT | https://github.com/juliangruber/brace-expansion
+@electron/universal/fs-extra@11.4.1 | MIT | https://github.com/jprichardson/node-fs-extra
+@electron/universal/minimatch@9.0.9 | ISC
+@electron/windows-sign@1.2.2 | BSD-2-Clause | https://github.com/electron/windows-sign
+@electron/windows-sign/fs-extra@11.4.1 | MIT | https://github.com/jprichardson/node-fs-extra
+@huggingface/jinja@0.5.13 | MIT
+@huggingface/transformers@3.8.1 | Apache-2.0 | https://github.com/huggingface/transformers.js#readme
+@img/colour@1.1.0 | MIT
+@img/sharp-libvips-linux-x64@1.2.4 | LGPL-3.0-or-later | https://sharp.pixelplumbing.com
+@img/sharp-linux-x64@0.34.5 | Apache-2.0 | https://sharp.pixelplumbing.com
+@isaacs/fs-minipass@4.0.1 | ISC
+@jridgewell/gen-mapping@0.3.13 | MIT | https://github.com/jridgewell/sourcemaps/tree/main/packages/gen-mapping
+@jridgewell/remapping@2.3.5 | MIT | https://github.com/jridgewell/sourcemaps/tree/main/packages/remapping
+@jridgewell/resolve-uri@3.1.3 | MIT
+@jridgewell/sourcemap-codec@1.6.0 | MIT | https://github.com/jridgewell/sourcemaps/tree/main/packages/sourcemap-codec
+@jridgewell/trace-mapping@0.3.31 | MIT | https://github.com/jridgewell/sourcemaps/tree/main/packages/trace-mapping
+@malept/cross-spawn-promise@2.0.0 | Apache-2.0
+@malept/flatpak-bundler@0.4.0 | MIT | https://github.com/malept/flatpak-bundler#readme
+@malept/flatpak-bundler/fs-extra@9.1.0 | MIT | https://github.com/jprichardson/node-fs-extra
+@noble/hashes@1.8.2 | MIT | https://paulmillr.com/noble/
+@oxc-project/types@0.156.0 | MIT | https://oxc.rs
+@peculiar/asn1-schema@2.11.1 | MIT | https://github.com/PeculiarVentures/asn1-schema/tree/master/packages/schema#readme
+@peculiar/json-schema@1.1.12 | MIT | https://github.com/PeculiarVentures/json-schema#readme
+@peculiar/utils@2.0.3 | MIT | https://github.com/PeculiarVentures/pvtsutils#readme
+@peculiar/webcrypto@1.7.2 | MIT | https://github.com/PeculiarVentures/webcrypto#readme
+@protobufjs/aspromise@1.1.2 | BSD-3-Clause
+@protobufjs/base64@1.1.2 | BSD-3-Clause
+@protobufjs/codegen@2.0.5 | BSD-3-Clause
+@protobufjs/eventemitter@1.1.1 | BSD-3-Clause
+@protobufjs/fetch@1.1.1 | BSD-3-Clause
+@protobufjs/float@1.0.2 | BSD-3-Clause
+@protobufjs/path@1.1.2 | BSD-3-Clause
+@protobufjs/pool@1.1.0 | BSD-3-Clause
+@protobufjs/utf8@1.1.2 | BSD-3-Clause
+@rolldown/binding-linux-x64-gnu@1.2.19 | MIT | https://rolldown.rs/
+@rolldown/pluginutils@1.1.2 | MIT | https://github.com/rolldown/plugins/tree/main/packages/pluginutils#readme
+@sindresorhus/is@4.6.0 | MIT
+@szmarczak/http-timer@4.0.6 | MIT | https://github.com/szmarczak/http-timer#readme
+@types/cacheable-request@6.0.3 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/cacheable-request
+@types/chai@5.2.3 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/chai
+@types/debug@4.1.13 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/debug
+@types/deep-eql@4.0.2 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/deep-eql
+@types/estree@1.0.11 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/estree
+@types/fs-extra@9.0.13 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/fs-extra
+@types/http-cache-semantics@4.2.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/http-cache-semantics
+@types/keyv@3.1.4 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/keyv
+@types/ms@2.1.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/ms
+@types/node@24.19.5 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node
+@types/react-dom@19.3.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react-dom
+@types/react@19.3.4 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/react
+@types/responselike@1.0.3 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/responselike
+@vitejs/plugin-react@6.3.1 | MIT | https://github.com/vitejs/vite-plugin-react/tree/main/packages/plugin-react#readme
+@vitest/mocker@5.1.2 | MIT | https://github.com/vitest-dev/vitest/tree/main/packages/mocker
+@vitest/spy@5.1.2 | MIT | https://vitest.dev/api/mock
+@xmldom/xmldom@0.8.15 | MIT | https://github.com/xmldom/xmldom
+abbrev@4.0.0 | ISC
+agent-base@7.1.4 | MIT
+ajv@8.20.0 | MIT | https://ajv.js.org
+ansi-regex@5.0.1 | MIT
+ansi-styles@4.3.0 | MIT
+app-builder-lib@26.18.0 | MIT | https://github.com/electron-userland/electron-builder
+app-builder-lib/@electron/get@3.1.0 | MIT
+app-builder-lib/@electron/get/fs-extra@8.1.0 | MIT | https://github.com/jprichardson/node-fs-extra
+app-builder-lib/@electron/get/semver@6.3.2 | ISC
+app-builder-lib/ci-info@4.3.1 | MIT | https://github.com/watson/ci-info
+app-builder-lib/env-paths@2.2.1 | MIT
+app-builder-lib/jsonfile@4.0.0 | MIT
+app-builder-lib/semver@7.7.4 | ISC
+app-builder-lib/universalify@0.1.2 | MIT | https://github.com/RyanZim/universalify#readme
+argparse@2.0.1 | Python-2.0
+asn1js@3.1.0 | BSD-3-Clause
+assertion-error@2.0.1 | MIT
+async-exit-hook@2.0.1 | MIT
+async@3.2.6 | MIT | https://caolan.github.io/async/
+asynckit@0.4.0 | MIT | https://github.com/alexindigo/asynckit#readme
+at-least-node@1.0.0 | ISC | https://github.com/RyanZim/at-least-node#readme
+aws4@1.13.2 | MIT
+balanced-match@4.0.4 | MIT
+base64-js@1.5.1 | MIT | https://github.com/beatgammit/base64-js
+baseline-browser-mapping@2.11.46 | Apache-2.0
+bluebird@3.7.2 | MIT | https://github.com/petkaantonov/bluebird
+boolean@3.2.0 | MIT
+brace-expansion@5.1.6 | MIT
+browserslist@4.30.0 | MIT
+buffer-from@1.1.2 | MIT
+builder-util-runtime@9.7.0 | MIT | https://github.com/electron-userland/electron-builder
+builder-util@26.16.0 | MIT | https://github.com/electron-userland/electron-builder
+bytestreamjs@2.0.1 | BSD-3-Clause
+cac@7.1.1 | MIT | https://github.com/cacjs/cac#readme
+cacheable-lookup@5.0.4 | MIT | https://github.com/szmarczak/cacheable-lookup#readme
+cacheable-request@7.0.4 | MIT
+call-bind-apply-helpers@1.0.2 | MIT | https://github.com/ljharb/call-bind-apply-helpers#readme
+caniuse-lite@1.0.30001835 | CC-BY-4.0
+chai@6.3.0 | MIT | http://chaijs.com
+chalk@4.1.2 | MIT
+chownr@3.0.0 | BlueOak-1.0.0
+chromium-pickle-js@0.2.0 | MIT
+ci-info@4.5.0 | MIT | https://github.com/watson/ci-info
+cliui@8.0.1 | ISC
+clone-response@1.0.3 | MIT
+color-convert@2.0.1 | MIT
+color-name@1.1.4 | MIT | https://github.com/colorjs/color-name
+combined-stream@1.0.8 | MIT | https://github.com/felixge/node-combined-stream
+commander@5.1.0 | MIT
+compare-version@0.1.2 | MIT
+concat-map@0.0.1 | MIT
+convert-source-map@2.0.0 | MIT | https://github.com/thlorenz/convert-source-map
+core-util-is@1.0.3 | MIT
+cross-dirname@0.1.0 | MIT
+cross-spawn@7.1.2 | MIT | https://github.com/moxystudio/node-cross-spawn
+cross-spawn/isexe@2.0.0 | ISC | https://github.com/isaacs/isexe#readme
+cross-spawn/which@2.0.2 | ISC
+csstype@3.2.4 | MIT
+debug@4.4.3 | MIT
+decompress-response@6.0.0 | MIT
+decompress-response/mimic-response@3.1.0 | MIT
+defer-to-connect@2.0.1 | MIT | https://github.com/szmarczak/defer-to-connect#readme
+define-data-property@1.1.4 | MIT | https://github.com/ljharb/define-data-property#readme
+define-properties@1.2.1 | MIT
+delayed-stream@1.0.0 | MIT | https://github.com/felixge/node-delayed-stream
+detect-libc@2.1.2 | Apache-2.0
+detect-node@2.1.0 | MIT | https://github.com/iliakan/detect-node
+dir-compare@4.2.0 | MIT
+dir-compare/balanced-match@1.0.2 | MIT | https://github.com/juliangruber/balanced-match
+dir-compare/brace-expansion@1.1.22 | MIT | https://github.com/juliangruber/brace-expansion
+dir-compare/minimatch@3.1.5 | ISC
+dmg-builder@26.18.0 | MIT | https://github.com/electron-userland/electron-builder
+dotenv-expand@11.0.7 | BSD-2-Clause
+dotenv@16.6.1 | BSD-2-Clause | https://github.com/motdotla/dotenv#readme
+dunder-proto@1.0.1 | MIT | https://github.com/es-shims/dunder-proto#readme
+duplexer2@0.1.4 | BSD-3-Clause
+ejs@3.1.10 | Apache-2.0 | https://github.com/mde/ejs
+electron-builder-squirrel-windows@26.18.0 | MIT | https://github.com/electron-userland/electron-builder
+electron-builder@26.18.0 | MIT | https://github.com/electron-userland/electron-builder
+electron-publish@26.18.0 | MIT | https://github.com/electron-userland/electron-builder
+electron-to-chromium@1.5.514 | ISC
+electron-vite@6.0.0 | MIT | https://electron-vite.org
+electron-winstaller@5.4.0 | MIT
+electron-winstaller/fs-extra@7.0.1 | MIT | https://github.com/jprichardson/node-fs-extra
+electron-winstaller/jsonfile@4.0.0 | MIT
+electron-winstaller/universalify@0.1.2 | MIT | https://github.com/RyanZim/universalify#readme
+electron@44.13.3 | MIT
+emoji-regex@8.0.0 | MIT | https://mths.be/emoji-regex
+end-of-stream@1.4.5 | MIT | https://github.com/mafintosh/end-of-stream
+env-paths@3.0.0 | MIT
+err-code@2.0.3 | MIT
+es-define-property@1.0.1 | MIT | https://github.com/ljharb/es-define-property#readme
+es-errors@1.3.0 | MIT | https://github.com/ljharb/es-errors#readme
+es-module-lexer@2.3.2 | MIT | https://github.com/guybedford/es-module-lexer#readme
+es-object-atoms@1.1.2 | MIT | https://github.com/ljharb/es-object-atoms#readme
+es-set-tostringtag@2.1.0 | MIT | https://github.com/es-shims/es-set-tostringtag#readme
+es6-error@4.1.1 | MIT | https://github.com/bjyoungblood/es6-error
+escalade@3.2.0 | MIT
+escape-string-regexp@4.0.0 | MIT
+estree-walker@3.0.3 | MIT
+expect-type@1.4.0 | Apache-2.0 | https://github.com/mmkal/expect-type#readme
+exponential-backoff@3.1.3 | Apache-2.0 | https://github.com/coveooss/exponential-backoff#readme
+fast-deep-equal@3.1.3 | MIT | https://github.com/epoberezkin/fast-deep-equal#readme
+fast-uri@3.1.9 | BSD-3-Clause | https://github.com/fastify/fast-uri
+fdir@6.5.0 | MIT | https://github.com/thecodrr/fdir#readme
+filelist@1.0.6 | Apache-2.0 | https://github.com/mde/filelist
+filelist/balanced-match@1.0.2 | MIT | https://github.com/juliangruber/balanced-match
+filelist/brace-expansion@2.1.8 | MIT | https://github.com/juliangruber/brace-expansion
+filelist/minimatch@5.1.9 | ISC
+flatbuffers@25.9.23 | Apache-2.0 | https://google.github.io/flatbuffers/
+form-data@4.0.7 | MIT
+fs-extra@10.1.0 | MIT | https://github.com/jprichardson/node-fs-extra
+fs.realpath@1.0.0 | ISC
+function-bind@1.1.2 | MIT | https://github.com/Raynos/function-bind
+gensync@1.0.0-beta.2 | MIT | https://github.com/loganfsmyth/gensync
+get-caller-file@2.0.5 | ISC | https://github.com/stefanpenner/get-caller-file#readme
+get-intrinsic@1.3.0 | MIT | https://github.com/ljharb/get-intrinsic#readme
+get-proto@1.0.1 | MIT | https://github.com/ljharb/get-proto#readme
+get-stream@5.2.0 | MIT
+glob@7.2.3 | ISC
+glob/balanced-match@1.0.2 | MIT | https://github.com/juliangruber/balanced-match
+glob/brace-expansion@1.1.22 | MIT | https://github.com/juliangruber/brace-expansion
+glob/minimatch@3.1.5 | ISC
+global-agent@3.0.0 | BSD-3-Clause
+globalthis@1.0.4 | MIT
+gopd@1.2.0 | MIT | https://github.com/ljharb/gopd#readme
+got@11.8.6 | MIT
+graceful-fs@4.2.12 | BlueOak-1.0.0
+guid-typescript@1.0.9 | ISC
+has-flag@4.0.0 | MIT
+has-property-descriptors@1.0.2 | MIT | https://github.com/inspect-js/has-property-descriptors#readme
+has-symbols@1.1.0 | MIT | https://github.com/ljharb/has-symbols#readme
+has-tostringtag@1.0.2 | MIT | https://github.com/inspect-js/has-tostringtag#readme
+hasown@2.0.4 | MIT | https://github.com/inspect-js/hasOwn#readme
+hosted-git-info@4.1.0 | ISC | https://github.com/npm/hosted-git-info
+hosted-git-info/lru-cache@6.0.0 | ISC
+hosted-git-info/yallist@4.0.0 | ISC
+http-cache-semantics@4.3.0 | BSD-2-Clause
+http-proxy-agent@7.0.2 | MIT
+http2-wrapper@1.0.3 | MIT | https://github.com/szmarczak/http2-wrapper#readme
+https-proxy-agent@7.0.6 | MIT
+inflight@1.0.6 | ISC | https://github.com/isaacs/inflight
+inherits@2.0.4 | ISC
+is-fullwidth-code-point@3.0.0 | MIT
+isarray@1.0.0 | MIT | https://github.com/juliangruber/isarray
+isbinaryfile@5.0.7 | MIT
+isexe@3.1.5 | BlueOak-1.0.0
+jake@10.9.4 | Apache-2.0
+jiti@2.7.0 | MIT
+js-tokens@4.0.0 | MIT
+js-yaml@4.3.3 | MIT
+jsesc@3.1.0 | MIT | https://mths.be/jsesc
+json-buffer@3.0.1 | MIT | https://github.com/dominictarr/json-buffer
+json-schema-traverse@1.0.0 | MIT | https://github.com/epoberezkin/json-schema-traverse#readme
+json-stringify-safe@5.0.1 | ISC | https://github.com/isaacs/json-stringify-safe
+json5@2.2.3 | MIT | http://json5.org/
+jsonfile@6.2.1 | MIT
+keyv@4.5.4 | MIT | https://github.com/jaredwray/keyv
+kokoro-js@1.2.1 | Apache-2.0 | https://github.com/hexgrad/kokoro
+lazy-val@1.0.5 | MIT | https://github.com/develar/lazy-val
+lightningcss-linux-x64-gnu@1.33.0 | MPL-2.0
+lightningcss@1.33.0 | MPL-2.0
+lodash@4.18.1 | MIT | https://lodash.com/
+long@5.3.2 | Apache-2.0
+lowercase-keys@2.0.0 | MIT
+lru-cache@5.1.1 | ISC
+magic-string@1.5.2 | MIT
+matcher@3.0.0 | MIT
+math-intrinsics@1.1.0 | MIT | https://github.com/es-shims/math-intrinsics#readme
+mime-db@1.52.0 | MIT
+mime-types@2.1.35 | MIT
+mime@2.6.0 | MIT
+mimic-response@1.0.1 | MIT
+minimatch@10.2.6 | BlueOak-1.0.0
+minimist@1.2.8 | MIT | https://github.com/minimistjs/minimist
+minipass@7.1.3 | BlueOak-1.0.0
+minizlib@3.1.0 | MIT
+mkdirp@0.5.6 | MIT
+ms@2.1.3 | MIT
+nanoid@3.3.20 | MIT
+node-abi@4.45.0 | MIT | https://github.com/electron/node-abi#readme
+node-api-version@0.2.1 | MIT
+node-gyp@12.4.0 | MIT
+node-gyp/env-paths@2.2.1 | MIT
+node-gyp/isexe@4.0.0 | BlueOak-1.0.0
+node-gyp/undici@6.29.2 | MIT | https://undici.nodejs.org
+node-gyp/which@6.0.1 | ISC
+node-int64@0.4.0 | MIT
+node-releases@2.0.70 | MIT
+nopt@9.0.0 | ISC
+normalize-url@6.1.0 | MIT
+object-keys@1.1.1 | MIT
+obug@3.0.0 | MIT | https://github.com/sxzz/obug#readme
+once@1.4.0 | ISC
+onnxruntime-common@1.21.0 | MIT
+onnxruntime-node@1.21.0 | MIT
+onnxruntime-web@1.22.0-dev.20250409-89f8206ba4 | MIT
+onnxruntime-web/onnxruntime-common@1.22.0-dev.20250409-89f8206ba4 | MIT
+p-cancelable@2.1.1 | MIT
+p-limit@3.1.0 | MIT
+path-is-absolute@1.0.1 | MIT
+path-key@3.1.1 | MIT
+pe-library@0.4.1 | MIT | https://github.com/jet2jet/pe-library-js
+phonemizer@1.2.1 | Apache-2.0 | https://github.com/xenova/phonemizer.js#readme
+picocolors@1.1.1 | ISC
+picomatch@4.0.7 | MIT | https://github.com/micromatch/picomatch
+pkijs@3.4.3 | BSD-3-Clause
+pkijs/@noble/hashes@1.8.0 | MIT | https://paulmillr.com/noble/
+platform@1.3.6 | MIT
+plist@3.1.0 | MIT
+postcss@8.5.35 | MIT | https://postcss.org/
+postject@1.0.0-alpha.6 | MIT | https://github.com/nodejs/postject#readme
+postject/commander@9.5.0 | MIT
+proc-log@6.1.0 | ISC
+process-nextick-args@2.0.1 | MIT | https://github.com/calvinmetcalf/process-nextick-args
+progress@2.0.3 | MIT
+promise-retry@2.0.1 | MIT
+proper-lockfile@4.1.2 | MIT | https://github.com/moxystudio/node-proper-lockfile
+protobufjs@7.6.6 | BSD-3-Clause | https://protobufjs.github.io/protobuf.js/
+pump@3.0.4 | MIT
+pvtsutils@1.3.6 | MIT | https://github.com/PeculiarVentures/pvtsutils#readme
+pvutils@1.2.0 | MIT
+quick-lru@5.1.1 | MIT
+react-dom@19.3.1 | MIT | https://react.dev/
+react@19.3.1 | MIT | https://react.dev/
+read-binary-file-arch@1.0.6 | MIT | https://github.com/samuelmaddock/read-binary-file-arch#readme
+readable-stream@2.3.8 | MIT
+require-directory@2.1.1 | MIT | https://github.com/troygoode/node-require-directory/
+require-from-string@2.0.2 | MIT
+resedit@1.7.2 | MIT | https://github.com/jet2jet/resedit-js
+resolve-alpn@1.2.1 | MIT | https://github.com/szmarczak/resolve-alpn#readme
+responselike@2.0.1 | MIT
+retry@0.12.0 | MIT | https://github.com/tim-kos/node-retry
+rimraf@2.6.3 | ISC
+roarr@2.15.4 | BSD-3-Clause
+rolldown@1.2.19 | MIT | https://rolldown.rs/
+safe-buffer@5.1.2 | MIT | https://github.com/feross/safe-buffer
+sanitize-filename@1.6.5 | WTFPL OR ISC
+sax@1.8.1 | BlueOak-1.0.0
+scheduler@0.28.0 | MIT | https://react.dev/
+semver-compare@1.0.0 | MIT | https://github.com/substack/semver-compare
+semver@7.8.6 | ISC
+serialize-error@7.0.1 | MIT
+sharp@0.34.5 | Apache-2.0 | https://sharp.pixelplumbing.com
+shebang-command@2.0.0 | MIT
+shebang-regex@3.0.0 | MIT
+signal-exit@3.0.7 | ISC | https://github.com/tapjs/signal-exit
+simple-update-notifier@2.0.0 | MIT | https://github.com/alexbrazier/simple-update-notifier.git
+source-map-js@1.3.0 | BSD-3-Clause | https://github.com/7rulnik/source-map-js
+source-map-support@0.5.21 | MIT
+source-map@0.6.1 | BSD-3-Clause | https://github.com/mozilla/source-map
+sprintf-js@1.1.3 | BSD-3-Clause
+stat-mode@1.0.0 | MIT | https://github.com/TooTallNate/stat-mode
+std-env@4.3.0 | MIT
+string_decoder@1.1.1 | MIT | https://github.com/nodejs/string_decoder
+string-width@4.2.3 | MIT
+strip-ansi@6.0.1 | MIT
+sumchecker@3.0.1 | Apache-2.0 | https://github.com/malept/sumchecker#readme
+supports-color@7.2.0 | MIT
+tar@7.5.24 | BlueOak-1.0.0
+tar/yallist@5.0.0 | BlueOak-1.0.0
+temp-file@3.4.0 | MIT | https://github.com/develar/temp-file
+temp@0.9.4 | MIT
+tiny-async-pool@1.3.0 | MIT
+tiny-async-pool/semver@5.7.3 | ISC
+tinybench@6.2.5 | MIT | https://github.com/tinylibs/tinybench#readme
+tinyexec@1.6.0 | MIT | https://github.com/tinylibs/tinyexec#readme
+tinyglobby@0.2.17 | MIT | https://superchupu.dev/tinyglobby
+tmp-promise@3.0.3 | MIT
+tmp@0.2.7 | MIT | http://github.com/raszi/node-tmp
+truncate-utf8-bytes@1.0.2 | WTFPL | https://github.com/parshap/truncate-utf8-bytes#readme
+tslib@2.9.1 | 0BSD | https://www.typescriptlang.org/
+type-fest@0.13.1 | (MIT OR CC0-1.0)
+typescript@5.9.3 | Apache-2.0 | https://www.typescriptlang.org/
+undici-types@7.24.6 | MIT | https://undici.nodejs.org
+undici@7.30.5 | MIT | https://undici.nodejs.org
+universalify@2.0.1 | MIT | https://github.com/RyanZim/universalify#readme
+unzipper@0.12.5 | MIT
+unzipper/fs-extra@11.3.1 | MIT | https://github.com/jprichardson/node-fs-extra
+update-browserslist-db@1.4.0 | MIT
+utf8-byte-length@1.0.5 | (WTFPL OR MIT) | https://github.com/parshap/utf8-byte-length#readme
+util-deprecate@1.0.2 | MIT | https://github.com/TooTallNate/util-deprecate
+vite@8.4.5 | MIT | https://vite.dev
+vite/@oxc-project/types@0.163.0 | MIT | https://oxc.rs
+vite/@rolldown/binding-linux-x64-gnu@1.5.1 | MIT | https://rolldown.rs/
+vite/rolldown@1.5.1 | MIT | https://rolldown.rs/
+vitest@5.1.2 | MIT | https://vitest.dev
+webcrypto-core@1.9.2 | MIT | https://github.com/PeculiarVentures/webcrypto-core#readme
+which@5.0.0 | ISC
+why-is-node-running@3.2.1 | MIT | https://github.com/mafintosh/why-is-node-running
+wrap-ansi@7.0.0 | MIT
+wrappy@1.0.2 | ISC | https://github.com/npm/wrappy
+xmlbuilder@15.1.1 | MIT | http://github.com/oozcitak/xmlbuilder-js
+y18n@5.0.8 | ISC | https://github.com/yargs/y18n
+yallist@3.1.1 | ISC
+yargs-parser@21.1.1 | ISC
+yargs@17.7.3 | MIT | https://yargs.js.org/
+yocto-queue@0.1.0 | MIT

@@ -1,0 +1,39 @@
+appId: com.blob.prototype
+productName: Blob
+directories:
+  output: dist_electron
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  # node-llama-cpp (MIT) ships the embedded brain; GPU variants (CUDA/Vulkan)
+  # are excluded to keep the bundle small - CPU inference is the Blob default.
+  - "!node_modules/@node-llama-cpp/linux-arm64/**"
+  - "!node_modules/@node-llama-cpp/linux-armv7l/**"
+  - "!node_modules/@node-llama-cpp/linux-riscv64/**"
+  - "!node_modules/@node-llama-cpp/linux-x64/**"
+  - "!node_modules/@node-llama-cpp/linux-x64-cuda*/**"
+  - "!node_modules/@node-llama-cpp/linux-x64-vulkan/**"
+  - "!node_modules/@node-llama-cpp/win-x64-cuda*/**"
+  - "!node_modules/@node-llama-cpp/win-x64-vulkan/**"
+  - "!node_modules/@node-llama-cpp/win-arm64/**"
+  - "!node_modules/@node-llama-cpp/mac-*/**"
+asar: true
+# The LLM worker and the native llama.cpp bindings must be REAL files on disk
+# (not inside app.asar) so their ESM imports and .node loading work.
+asarUnpack:
+  - "out/main/llm-worker.js"
+  - "node_modules/node-llama-cpp/**"
+  - "node_modules/@node-llama-cpp/linux-x64/**"
+  - "node_modules/@node-llama-cpp/win-x64/**"
+compression: store
+electronLanguages:
+  - en-US
+win:
+  target:
+    - target: portable
+      arch:
+        - x64
+  signAndEditExecutable: false
+  icon: build/icon.ico
+npmRebuild: false

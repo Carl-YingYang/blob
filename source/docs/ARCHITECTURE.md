@@ -1,0 +1,167 @@
+# Blob Architecture (v0.2.0)
+
+Blob is an Electron application with a strict process separation. One sentence
+per boundary: the main process owns everything that touches the OS or the
+network, the renderer owns pixels and speech models, and the preload bridge is
+a typed, allowlisted wall between them.
+
+```
+┌────────────────────────── Electron main process ──────────────────────────┐
+│ controller.ts — central coordinator (owns everything below)               │
+│   ├─ store/settings.ts      JSON store (atomic writes, sanitize/migrate)  │
+│   ├─ store/conversations.ts optional persistence (OFF by default)         │
+│   ├─ services/ollama.ts     status / tags / pull / chat (NDJSON parser)   │
+│   ├─ services/activeWindow  Win32 via cached PowerShell (on-demand only)  │
+│   ├─ services/prompt.ts     pure prompt builder (privacy gate lives here) │
+│   ├─ windows/overlay.ts     frameless transparent always-on-top companion │
+│   ├─ windows/settings.ts    normal settings window                        │
+│   ├─ windows/server.ts      127.0.0.1 static server for built renderer    │
+│   ├─ tray/tray.ts           tray menu (open / show-hide / pause / quit)   │
+│   ├─ shortcuts/hotkey.ts    validation + globalShortcut registration      │
+│   └─ display/DisplayTarget  NotchDisplay (software) / DeviceDisplay (stub)│
+└───────────────▲─────────────────────────────────────────▲─────────────────┘
+        typed IPC (ipcMain.handle allowlist)      webContents.send pushes
+                │                                         │
+┌───────────────▼─────────────────────────────────────────▼─────────────────┐
+│ preload/index.ts — contextBridge "window.blob" (sandbox: true)            │
+└───────────────▲──────────────────────────────────────────────────────────┘
+                │ typed async calls + event subscriptions
+┌───────────────▼──────────────────────────────────────────────────────────┐
+│ React renderer                                                            │
+│   ├─ screens/Companion  state machine, chat UI, voice loop orchestration  │
+│   ├─ screens/Onboarding setup checklist (Ollama, models, voice, mic)      │
+│   ├─ screens/Settings   every control wired to real IPC                   │
+│   ├─ components/BlobFace  original SVG mascot, reduced-motion aware       │
+│   ├─ services/speech    SpeechToText / TextToSpeech / recorder (16 kHz)   │
+│   └─ workers/stt + tts  Whisper + Kokoro (WASM CPU, off the UI thread)    │
+└───────────────────────────────────────────────────────────────────────────┘
+```
+
+## Main process responsibilities
+
+### Embedded LLM engine (`llm/`)
+
+- `llm/worker.ts` — runs in an Electron **utilityProcess** (`out/main/llm-worker.js`,
+  asar-unpacked together with the native llama.cpp binding). It owns the model
+  completely: `getLlama()` → `loadModel` → `createContext` → `LlamaChatSession`.
+  Message protocol: `load / prompt / stop / unload / ping` in, `loading / ready /
+  chunk / done / error / unloaded` out. Every request rebuilds the chat history
+  (stateless prompting) so Stop/Retry/Clear can never leak stale state.
+- Qwen3 non-thinking mode: the worker appends the `/no_think` soft switch to each
+  prompt AND a `ThinkFilter` strips any leaked `<think>` blocks from the stream
+  (both unit-tested).
+- `llm/engine.ts` (main side) — wraps the utilityProcess behind a tiny API
+  (`load/chat/stop/unload` + state events). The renderer only ever sees chunks
+  and states; it never touches the model.
+- The llama.cpp native binding (`@node-llama-cpp/<platform>`, MIT, CPU build) and
+  the worker script are **asar-unpacked** so the `.node` binary and the package's
+  ESM imports load from real files.
+
+### Downloader (`services/downloader.ts`)
+
+- User-initiated downloads with: HTTP **Range resume** (`.part` file kept on
+  cancel), streaming **SHA-256 verification**, free-disk-space check, per-file +
+  overall progress events, cancel and retry, and a **fixed HTTPS host allowlist**
+  (loopback exempt for local serving). Fully unit-tested against a stub server.
+
+### Setup & Health (`services/setupHealth.ts`)
+
+- Pure `computeHealth()` maps app state to per-component statuses (Brain, Ears,
+  Voice, Microphone, Hotkey, Window context) with Fix actions. The dashboard
+  banner + every Fix button consume this; nothing is one-time.
+
+### Ollama service (`services/ollama.ts`) — optional backend
+
+- `checkStatus()` — GET `/api/tags` with a 4 s timeout; maps failures to
+  `not-installed` (nothing answered) vs `ready`.
+- `pullModel()` — POST `/api/pull` with `stream:true`, parses the NDJSON lines
+  (`status`, `digest`, `total`, `completed`) and forwards real progress to the
+  renderer. Server-sent `{"error": ...}` lines become thrown errors.
+- `chatStream()` — POST `/api/chat` with `stream:true`; every parsed line's
+  `message.content` is forwarded as a chunk; the final `done:true` line carries
+  `done_reason` and token stats. Aborting the AbortSignal stops generation.
+  An intentional cancel is swallowed (not an error) by design.
+
+### Active-window capture (`services/activeWindow.ts`)
+
+- Windows-only. Writes a PowerShell script to userData once, then spawns it
+  (`-NoProfile -NonInteractive -ExecutionPolicy Bypass -File`) with a 4 s
+  timeout. The script calls `GetForegroundWindow`, `GetWindowText`,
+  `GetWindowThreadProcessId`, `OpenProcess` + `QueryFullProcessImageName` and
+  prints one `BLOB|||title|||process|||app` line.
+- Called ONLY when the user activates Blob (hotkey / tray / second-instance).
+  There is no polling, no hooking, no keyboard or screen access.
+
+### Memory discipline
+
+- STT/TTS are lazy and **unload after ~2 minutes idle** (worker terminated; the
+  browser Cache keeps the model files, so reload is quick and offline).
+- `decideVoiceLoad()` (unit-tested) gates voice features by total/free RAM:
+  load, warn, or politely refuse on tiny machines. The LLM can be unloaded
+  manually ("Unload model" in Setup & Health).
+
+### Prompt building (`services/prompt.ts`)
+
+A pure function: system prompt + (only if `shareContext` is ON) one extra
+system line describing the active app + last 20 history messages + the user
+text. This file is where the privacy guarantee is enforced and unit-tested.
+
+### Windows
+
+- Overlay: frameless, transparent, `alwaysOnTop('screen-saver')`, skip-taskbar,
+  resizable:false, positioned top-center of the primary work area, shown with
+  `showInactive()` so startup never steals focus. Collapse/expand resizes the
+  window between 360×148 and 430×660. Escape is handled in the main process.
+- Packaged renderer is served by a local HTTP server bound to `127.0.0.1` on a
+  random port, with a restrictive CSP on every response (`wasm-unsafe-eval`
+  allowed for ORT; Hugging Face endpoints allowed for user-initiated model
+  downloads). This gives the renderer a real secure origin so Web Workers,
+  WASM, the Cache API (model cache) and blob: audio all work — including
+  offline after models are downloaded.
+
+## Preload bridge
+
+One object (`window.blob`) built from a constant channel list (`@shared/ipc`).
+No remote, no open-ended `ipcRenderer`, no Node APIs. Streams arrive as
+subscribe-style events (`onChatChunk`, `onPullProgress`, …) with unsubscribe
+functions.
+
+## Renderer
+
+- State: one dependency-free external store (`store.ts`) + `useSyncExternalStore`
+  consumption in components. Companion states follow a transition table in
+  `@shared/constants` (unit-tested): idle → listening → recording →
+  transcribing → transcript-ready → thinking → speaking → idle, with error and
+  offline branches. Illegal transitions are rejected.
+- Voice loop: `recorder.ts` captures mono 16 kHz Float32 PCM via
+  `getUserMedia` + `AudioContext({sampleRate:16000})` (+ linear resample when
+  the hardware rate differs). Audio lives in memory, is copied once into the
+  worker and released after transcription. Recordings are never written to disk.
+- Whisper/Kokoro run in dedicated Web Workers with `env.backends.onnx.wasm.wasmPaths`
+  pointing at the locally bundled ORT wasm (copied from `node_modules/onnxruntime-web`
+  into the renderer's public dir at build time), so inference never needs a CDN.
+- TTS output is generated as WAV in the worker, transferred via
+  `postMessage(..., [buffer])`, played through a single `Audio` element, and
+  the object URL is revoked after playback.
+
+## Future hardware seam
+
+`DisplayTarget` interface (`render(state, caption)`, `showAnswerStream(chunk)`,
+`connected`). `NotchDisplay` renders into the software overlay;
+`DeviceDisplay` is an inert stub with `connected:false` that documents where a
+physical display would plug in. `DisplayManager.active` picks the device when
+it reports connected, otherwise the notch. No serial/USB/BLE code exists in
+v0.1.0 by design.
+
+## Security posture
+
+- `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`
+  (the hidden smoke-test window is the only sandbox:false case, build-time only).
+- Strict typed IPC allowlist; unknown channels fail on the preload side.
+- `setWindowOpenHandler` denies popups; navigation is restricted (no remote
+  pages are ever loaded).
+- CSP: `default-src 'self'`, `script-src 'self' 'wasm-unsafe-eval'`,
+  `connect-src 'self' + Hugging Face download hosts`, `object-src 'none'`,
+  `frame-src 'none'`.
+- Hardware acceleration is disabled for transparent-window stability; speech
+  models are CPU WASM anyway.
