@@ -3,12 +3,19 @@
  * Voice data (.bin) and model files come from Hugging Face on first use and
  * are cached locally; afterwards it works offline.
  */
-import { KokoroTTS, env } from 'kokoro-js'
+import { KokoroTTS } from 'kokoro-js'
+import { env } from '@huggingface/transformers'
 import { SPEECH_MODELS } from '@shared/constants'
+import { ORT_WASM_PATHS } from './ortWasmUrls'
 
-// kokoro-js re-exports the transformers.js env with a wasmPaths setter
-// (verified in kokoro-js dist: `Q as env` with set wasmPaths()).
-env.wasmPaths = '/wasm/'
+// kokoro-js re-exports transformers.js' env singleton (its wasmPaths setter
+// writes to env.backends.onnx.wasm.wasmPaths). Configuring the same singleton
+// through transformers' typed surface avoids a cast and one code path.
+// Object form = absolute URLs for both .wasm and the dynamically imported
+// .mjs — a /public prefix makes Vite dev answer 500 for the module import.
+if (env.backends.onnx.wasm) {
+  env.backends.onnx.wasm.wasmPaths = { wasm: ORT_WASM_PATHS.wasm, mjs: ORT_WASM_PATHS.mjs }
+}
 
 export interface TtsWorkerOutbound {
   type: 'load-progress' | 'ready' | 'error' | 'audio'

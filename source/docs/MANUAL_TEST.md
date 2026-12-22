@@ -1,4 +1,4 @@
-# Blob — Manual Testing Checklist (v0.3.0)
+# Blob — Manual Testing Checklist (v0.3.1)
 
 Do the tests in order on a real Windows machine (8 GB RAM is the acceptance
 target). Write down what happened. "Verified in CI" means it was already proven
@@ -65,6 +65,13 @@ that NEEDS HUMAN CHECK.
 - [ ] Do not see a mic permission prompt until you press 🎙 for the first time.
 - Result: ________________________________________
 
+## Test H2 — ONNX wasm loading fix (v0.3.1)
+- [ ] `npm run dev` (or the packaged app): enable speech → Whisper reaches "ready" WITHOUT the console error
+      `no available backend found. ERR: [wasm] TypeError: Failed to fetch dynamically imported module`.
+- [ ] The runtime files now load as bundled assets from `.../workers/wasm/...` (dev) or hashed `/assets/ort-wasm-simd-threaded.jsep-*.wasm|.mjs` (build) — NOT from `/public` (Vite answers HTTP 500 for module imports from `/public`).
+- [ ] Transcription + TTS playback still work end-to-end (models unchanged; only runtime asset loading changed).
+- Result: ________________________________________
+
 ## Test I — Cloud AI (v0.3, optional; needs a real provider key)
 - [ ] Settings → AI Provider → "Cloud AI" → provider selector shows Groq / OpenAI / OpenRouter with the documented base URLs.
 - [ ] Paste a REAL key → Save → the input field CLEARS, status becomes "Configured", and `%APPDATA%\Blob\cloud-credentials.enc` exists while `settings.json` contains NO key.
@@ -80,5 +87,6 @@ that NEEDS HUMAN CHECK.
 ## Known-good from CI (do not need re-testing, but note anomalies)
 - Embedded engine loads Qwen3 GGUF and streams replies (proven on Linux CI in dev mode AND inside the packaged app with asar-unpacked binaries).
 - Downloader resume/checksum/cancel/disk-check (unit-tested against a stub server).
+- ONNX wasm loading: ORT runtime files are source-managed and imported with Vite `?url` (unit tests assert absolute same-directory URLs; dev server verified 200 text/javascript for the .mjs and 200 application/wasm for the .wasm; production build emits hashed assets referenced by both workers). Microphone input and audio playback still need a real machine (Test B/C/H2).
 - Cloud AI: credential encryption/roundtrip/corruption/refusal cases, SSE parsing (partial chunks/CRLF/[DONE]), provider error classification (401/429/5xx/network), consent gate, streaming + abort + truncated-stream handling (118 unit tests against a local stub server; NO real provider calls were made).
 - Whisper+Kokoro round trip (proven on Linux CI).

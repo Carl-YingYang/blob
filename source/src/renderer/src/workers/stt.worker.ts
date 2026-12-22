@@ -6,9 +6,15 @@
 import { env, pipeline } from '@huggingface/transformers'
 import { SPEECH_MODELS } from '@shared/constants'
 import type { AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers'
+import { ORT_WASM_PATHS } from './ortWasmUrls'
 
 // Serve the ONNX runtime wasm files from our own origin (works offline).
-if (env.backends.onnx.wasm) env.backends.onnx.wasm.wasmPaths = '/wasm/'
+// Object form = absolute URLs for BOTH the .wasm binary and the dynamically
+// imported .mjs loader (see ortWasmUrls.ts — a /public prefix makes Vite
+// answer 500 for the module import in dev, which killed the wasm backend).
+if (env.backends.onnx.wasm) {
+  env.backends.onnx.wasm.wasmPaths = { wasm: ORT_WASM_PATHS.wasm, mjs: ORT_WASM_PATHS.mjs }
+}
 env.allowLocalModels = false
 
 type LanguageCode = 'auto' | 'en' | 'tl'
