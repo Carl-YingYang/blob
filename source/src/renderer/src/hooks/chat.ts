@@ -2,20 +2,31 @@
  * useChat — the shared chat controller used by BOTH the dashboard Chat tab
  * and the compact notch. Streaming, Stop, Retry, Clear, transcript review.
  * Module-level singletons keep one recorder + one speech engine per window.
+ *
+ * v0.4 live voice: assistant text chunks are fed to a streaming speech
+ * session WHILE the reply is still generating, so the first sentence starts
+ * speaking long before the full response finishes. Speech never blocks the
+ * text path (feeding is fire-and-forget; backpressure lives in the engine).
  */
 import { useCallback, useRef } from 'react'
-import { store, setCompanionState, newRequestId, isJokeReply } from '../store'
+import { store, setCompanionState, syncCompanionForSpeech, newRequestId, isJokeReply } from '../store'
 import { SpeechToText } from '../services/speech/SpeechToText'
 import { TextToSpeech } from '../services/speech/TextToSpeech'
 import { startRecording } from '../services/speech/recorder'
 import { decideVoiceLoad } from '@shared/constants'
+import { logEvent } from '../services/speech/perfDebug'
 import type { ChatMessage } from '@shared/types'
 import type { Recorder } from '../services/speech/recorder'
 
 let stt: SpeechToText | null = null
 let tts: TextToSpeech | null = null
+let ttsConfigured = false
 const recorderRef: { current: Recorder | null } = { current: null }
 const autoStopRef: { current: number | null } = { current: null }
+/** Requests whose voice was refused by the RAM gate (skip re-checking). */
+const speechBlockedRequests = new Set<string>()
+/** When each request was sent — used for the first-token perf event. */
+const sentAt = new Map<string, number>()
 
 export function getStt(): SpeechToText {
   stt ??= new SpeechToText()
@@ -24,6 +35,19 @@ export function getStt(): SpeechToText {
 
 export function getTts(): TextToSpeech {
   tts ??= new TextToSpeech()
+  if (!ttsConfigured) {
+    ttsConfigured = true
+    tts.configure({
+      onSpeechSignals: (generating, playing) => {
+        store.set({ speechGenerating: generating, speechPlaying: playing })
+        syncCompanionForSpeech()
+      },
+      onSessionError: (_requestId, message) => {
+        // The full assistant text stays visible; surface a useful error.
+        store.set({ error: `Speech failed: ${message}` })
+      }
+    })
+  }
   return tts
 }
 
@@ -40,14 +64,12 @@ export function stopEverything(): void {
   setCompanionState('idle')
 }
 
-/** Speak a finished reply (RAM-gated). Falls back to text-only politely. */
-export async function speakReply(requestId: string): Promise<void> {
-  const settings = store.get().settings
-  const message = store.get().messages.find((m) => m.id === requestId)
-  if (!settings?.ttsEnabled || !message?.content) {
-    setCompanionState('idle')
-    return
-  }
+/**
+ * RAM safety gate (once per response). Returns false when the voice must not
+ * load; the reply continues as text.
+ */
+async function voiceLoadGate(requestId: string): Promise<boolean> {
+  if (speechBlockedRequests.has(requestId)) return false
   try {
     const hw = await window.blob.hardwareInfo()
     const decision = decideVoiceLoad({
@@ -56,43 +78,67 @@ export async function speakReply(requestId: string): Promise<void> {
       llmLoaded: store.get().llm?.state === 'ready'
     })
     if (decision === 'block') {
+      speechBlockedRequests.add(requestId)
+      if (speechBlockedRequests.size > 64) speechBlockedRequests.clear()
       store.set({
         error:
           'Not enough free memory to load the voice right now. The reply is shown as text; try again later or use a smaller model.'
       })
-      setCompanionState('idle')
-      return
+      return false
     }
     if (decision === 'warn') store.set({ ramWarned: true })
   } catch {
     /* hardware info unavailable — try anyway */
   }
+  return true
+}
+
+/**
+ * Feed one incoming assistant chunk to the streaming speech session.
+ * NEVER awaited by the text path — a slow TTS cannot delay text rendering.
+ */
+async function feedSpeech(requestId: string, content: string): Promise<void> {
+  const settings = store.get().settings
+  if (!settings?.ttsEnabled || content.length === 0) return
   const engine = getTts()
   if (!engine.isModelReady()) {
-    setCompanionState('idle')
-    return
+    // Only (re)load when the user already consented to the model download;
+    // otherwise keep text-only and let the UI show the voice-not-ready state.
+    if (!settings.kokoroDownloaded) return
+    try {
+      await engine.load()
+    } catch {
+      return
+    }
   }
-  setCompanionState('speaking')
-  store.set({ speaking: true })
   try {
-    const voice = settings.ttsVoice ?? 'af_heart'
-    await engine.speak(message.content, voice, settings.speechRate, requestId)
+    if (!engine.isStreaming(requestId)) {
+      if (!(await voiceLoadGate(requestId))) return
+      if (store.get().activeRequestId !== requestId) return // response changed meanwhile
+      await engine.startStream(requestId, settings.ttsVoice ?? 'af_heart', settings.speechRate ?? 1)
+    }
+    engine.pushText(requestId, content)
   } catch (err) {
     store.set({ error: `Speech failed: ${err instanceof Error ? err.message : 'unknown error'}` })
-  } finally {
-    store.set({ speaking: false })
-    setCompanionState('idle')
   }
+}
+
+/** End-of-response flush: let the worker synthesize the final partial sentence. */
+function finishSpeech(requestId: string): void {
+  getTts().finishStream(requestId)
 }
 
 /**
  * Subscribe once (App-level) to chat chunks from main. Patches the message
- * list, detects jokes (laughing face), saves history, and hands the final
- * reply to onReplyDone for speech.
+ * list, feeds the speech stream live, saves history, and reports completion.
+ * Only the window that SENT the request drives speech (the notch mirrors the
+ * same events — this prevents double audio).
  */
 export function wireChatChunks(onReplyDone?: (requestId: string, joke: boolean) => void): () => void {
   return window.blob.onChatChunk((p) => {
+    const ownsRequest = store.get().activeRequestId === p.requestId
     if (p.error) {
+      if (ownsRequest) getTts().stopPlayback()
       store.set({
         messages: store
           .get()
@@ -103,11 +149,17 @@ export function wireChatChunks(onReplyDone?: (requestId: string, joke: boolean) 
       return
     }
     if (p.content.length > 0) {
+      const sent = sentAt.get(p.requestId)
+      if (sent !== undefined) {
+        logEvent('llm-first-token', p.requestId, Date.now() - sent)
+        sentAt.delete(p.requestId)
+      }
       store.set({
         messages: store
           .get()
           .messages.map((m) => (m.id === p.requestId ? { ...m, content: m.content + p.content } : m))
       })
+      if (ownsRequest) void feedSpeech(p.requestId, p.content)
     }
     if (p.done) {
       store.set({
@@ -116,6 +168,7 @@ export function wireChatChunks(onReplyDone?: (requestId: string, joke: boolean) 
           .messages.map((m) => (m.id === p.requestId ? { ...m, streaming: false } : m)),
         activeRequestId: null
       })
+      if (ownsRequest) finishSpeech(p.requestId)
       const s = store.get().settings
       if (s?.rememberConversations) {
         void window.blob.saveConversation(store.get().messages.filter((m) => !m.streaming && !m.error))
@@ -144,6 +197,7 @@ export function useChat(): ChatController {
     const trimmed = text.trim()
     if (trimmed.length === 0 || store.get().activeRequestId) return
     const requestId = newRequestId()
+    sentAt.set(requestId, Date.now())
     const base = replaceHistory ?? store.get().messages
     const userMsg: ChatMessage = { id: requestId + '-u', role: 'user', content: trimmed }
     const assistantMsg: ChatMessage = { id: requestId, role: 'assistant', content: '', streaming: true }
@@ -159,8 +213,10 @@ export function useChat(): ChatController {
   const stop = useCallback((): void => {
     const active = store.get().activeRequestId
     if (active) void window.blob.cancelChat(active)
+    // Cancels streaming speech AND playback immediately; stale chunks are
+    // dropped by request id.
     getTts().stopPlayback()
-    store.set({ speaking: false })
+    store.set({ speaking: false, speechGenerating: false, speechPlaying: false })
   }, [])
 
   const retry = useCallback((): void => {

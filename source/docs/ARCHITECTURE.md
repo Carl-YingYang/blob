@@ -1,4 +1,4 @@
-# Blob Architecture (v0.3.1)
+# Blob Architecture (v0.4)
 
 Blob is an Electron application with a strict process separation. One sentence
 per boundary: the main process owns everything that touches the OS or the
@@ -67,6 +67,58 @@ a typed, allowlisted wall between them.
   which previously killed the wasm backend ("no available backend found").
   transformers.js 3.8.1 and kokoro-js 1.2.1 share the same onnxruntime-web
   singleton, so one configuration covers both workers.
+
+### Live text + voice streaming (v0.4)
+
+The assistant reply and its voice now run as ONE synchronized pipeline: the
+first complete sentence is spoken while the LLM is still writing.
+
+**Lifecycle per response**
+
+1. `useChat().send` creates `requestId` and sets `activeRequestId`.
+2. `wireChatChunks` receives each Groq chunk, patches the visible text, and —
+   only in the window that sent the request (`activeRequestId` gate, prevents
+   the notch + dashboard double-speaking) — fire-and-forget feeds it to the
+   speech engine. The text path is NEVER awaited on TTS.
+3. The engine (`TextToSpeech`) opens a session: cancels any previous one,
+   lazily ensures the shared Kokoro model (loads only if the user already
+   consented to the download), then streams text to the worker with bounded
+   backpressure (at most 4 unplayed audio chunks ahead; buffered text is
+   never dropped).
+4. The worker normalizes + segments text (`normalizeForSpeech`,
+   `extractSentences`), synthesizes each sentence via kokoro-js `stream()`
+   (verified signature; TextSplitterStream is deliberately NOT used because
+   of hexgrad/kokoro#343), and posts `audio-chunk` (raw mono PCM, transferred).
+5. `AudioQueue` schedules chunks gaplessly on one AudioContext (each chunk
+   starts exactly when the previous ends; late chunks start immediately).
+6. The session finishes only after the worker's `stream-finished` AND the
+   queue drained; performance metrics are logged when `blobDebugPerf` is on.
+
+**Worker protocol** (`workers/ttsProtocol.ts`, fully typed): `load`,
+`start-stream`, `push-text`, `finish-stream`, `cancel-stream`, `generate`
+(legacy smoke), `dispose` → `load-progress`, `ready` (voices + device),
+`audio-chunk` (requestId+seq), `stream-finished`, `error`.
+
+**Cancellation**: Stop / new response / clear / disable speech / pause /
+window close / worker crash / response error all funnel into
+`TextToSpeech.cancelAll()` — audio sources stop immediately, buffers clear,
+the worker drops stale generations, and every result is filtered by
+`requestId` (engine + queue), so late chunks from an old response can never
+play. Sentence-level ONNX runs cannot be aborted mid-device; their results
+are discarded instead (documented limitation).
+
+**Shared model lifecycle**: one `TextToSpeech` singleton per window
+(`getTts()`); Settings Test Voice and Setup & Health subscribe to it instead
+of constructing workers, and never dispose the shared engine. Speech states
+are independent signals in the store (`speechGenerating`, `speechPlaying`);
+`syncCompanionForSpeech` derives the mascot state so the mouth follows real
+audio playback, thinking and speaking overlap freely, and errors always reset
+the state.
+
+**Device**: WebGPU is used only when the runtime exposes a GPU adapter AND
+`from_pretrained` succeeds with it; any failure falls back to the WASM runtime
+(whose assets are bundled by the v0.3.1 fix). `speechRate` flows through
+`stream({voice, speed})` unchanged.
 
 ### Cloud AI service (`services/cloud.ts`, v0.3)
 

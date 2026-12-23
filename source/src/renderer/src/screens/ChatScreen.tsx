@@ -5,12 +5,20 @@ import type { ChatMessage } from '@shared/types'
 import { ChatList } from '../components/Chat/ChatList'
 import { Composer } from '../components/Chat/Composer'
 import { TranscriptReviewInline } from '../components/Chat/TranscriptReview'
-import { useChat } from '../hooks/chat'
-import { getStt, getTts } from '../hooks/chat'
+import { useChat, getStt, getTts } from '../hooks/chat'
+import { useFace } from '../hooks/face'
+import { BlobFace } from '../components/BlobFace/BlobFace'
 
+/**
+ * Main conversation screen (v0.4 clean redesign).
+ * Dark, minimal, focused: the Blob companion up top with one honest status
+ * line, the progressively-streamed response as the hero content, one composer.
+ * No cluttered cards; thinking (text) and speaking (audio) are independent.
+ */
 export default function ChatScreen(): React.JSX.Element {
   const [, render] = useState(0)
   const chat = useChat()
+  const face = useFace()
 
   useEffect(() => store.subscribe(() => render((n) => n + 1)), [])
 
@@ -32,19 +40,62 @@ export default function ChatScreen(): React.JSX.Element {
   const context = store.get().context
   const llm = store.get().llm
   const paused = store.get().paused
+  const speechGenerating = store.get().speechGenerating
+  const speechPlaying = store.get().speechPlaying
+  const hasError = store.get().error !== null || store.get().micError !== null
 
-  const statusLabel = paused
-    ? 'Blob is paused. Open the tray menu to resume.'
-    : llm && !llm.fileExists
-      ? 'Blob has no brain yet — open Setup & Health and press the big button.'
-      : busy
-        ? 'Blob is thinking…'
-        : 'Say hi to your buddy. You can joke around!'
+  type StatusKey = 'idle' | 'thinking' | 'voice' | 'speaking' | 'listening' | 'paused' | 'offline' | 'error'
+  let statusKey: StatusKey = 'idle'
+  let statusLabel = 'Idle — say hi to your buddy.'
+  if (paused) {
+    statusKey = 'paused'
+    statusLabel = 'Paused. Open the tray menu to resume.'
+  } else if (hasError) {
+    statusKey = 'error'
+    statusLabel = 'Something went wrong — check the message below.'
+  } else if (micPhase === 'recording' || micPhase === 'listening' || micPhase === 'requesting') {
+    statusKey = 'listening'
+    statusLabel = 'Listening…'
+  } else if (micPhase === 'transcribing') {
+    statusKey = 'listening'
+    statusLabel = 'Transcribing…'
+  } else if (llm && !llm.fileExists) {
+    statusKey = 'offline'
+    statusLabel = 'Blob has no brain yet — open Setup & Health.'
+  } else if (speechPlaying) {
+    statusKey = 'speaking'
+    statusLabel = 'Speaking…'
+  } else if (speechGenerating || busy) {
+    statusKey = busy ? 'thinking' : 'voice'
+    statusLabel = busy ? 'Thinking…' : 'Generating voice…'
+  } else if (face === 'sleepy') {
+    statusLabel = 'Zzz… say something!'
+  }
+
+  const voiceReady = getTts().isModelReady()
+  const sttReady = getStt().isModelReady()
 
   return (
-    <div className="chat-wrap">
-      <div className="card" style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-        <ChatList messages={messages} statusLabel={statusLabel} />
+    <div className="companion-chat">
+      {/* 1. Companion area */}
+      <div className="cc-companion">
+        <BlobFace state={face} size={86} />
+        <div className={`cc-status cc-${statusKey}`}>
+          <span className="cc-status-dot" aria-hidden />
+          <span>{statusLabel}</span>
+          {speechPlaying && (
+            <span className="cc-speaking-indicator" aria-hidden>
+              <i />
+              <i />
+              <i />
+            </span>
+          )}
+        </div>
+      </div>
+
+      {/* 2. Response area — the streamed reply is the hero content */}
+      <div className="cc-response">
+        <ChatList messages={messages} statusLabel={messages.length === 0 ? statusLabel : undefined} />
         {micPhase === 'transcript-ready' && transcript !== null && (
           <TranscriptReviewInline
             text={transcript}
@@ -54,41 +105,44 @@ export default function ChatScreen(): React.JSX.Element {
           />
         )}
         {store.get().micError && (
-          <div style={{ padding: '0 6px 6px' }}>
+          <div className="cc-error">
             <span className="msg error">{store.get().micError}</span>
           </div>
         )}
         {store.get().error && (
-          <div style={{ padding: '0 6px 6px' }}>
+          <div className="cc-error">
             <span className="msg error">{store.get().error}</span>
           </div>
         )}
-        <Composer
-          settings={settings}
-          micPhase={micPhase}
-          busy={busy || store.get().speaking}
-          context={context}
-          onSend={(t) => void chat.send(t)}
-          onStop={chat.stop}
-          onMic={() => void chat.toggleMic()}
-          onRemoveContext={() => void window.blob.clearContext()}
-        />
-        <div className="limits-note">{MODEL_LIMITS_NOTE}</div>
       </div>
-      <div className="row wrap" style={{ marginTop: 8 }}>
-        <button className="small" onClick={chat.retry} disabled={busy || messages.length === 0}>
-          Retry last
+
+      {/* 3. Composer */}
+      <Composer
+        settings={settings}
+        micPhase={micPhase}
+        busy={busy || speechPlaying}
+        context={context}
+        onSend={(t) => void chat.send(t)}
+        onStop={chat.stop}
+        onMic={() => void chat.toggleMic()}
+        onRemoveContext={() => void window.blob.clearContext()}
+      />
+
+      {/* 4. Minimal footer actions */}
+      <div className="cc-footer">
+        <button className="cc-ghost" onClick={chat.retry} disabled={busy || messages.length === 0}>
+          Retry
         </button>
-        <button className="small" onClick={() => void window.blob.refreshContext()}>
+        <button className="cc-ghost" onClick={() => void window.blob.refreshContext()}>
           Refresh context
         </button>
-        <button className="small" onClick={chat.clear} disabled={messages.length === 0}>
-          Clear chat
+        <button className="cc-ghost" onClick={chat.clear} disabled={messages.length === 0}>
+          Clear
         </button>
-        <span className="muted" style={{ marginLeft: 'auto' }}>
-          {getStt().isModelReady() ? '👂 ready' : '👂 not loaded'} ·{' '}
-          {getTts().isModelReady() ? '🗣 ready' : '🗣 not loaded'}
+        <span className="cc-modes" title={paused ? 'Paused' : 'Voice and ear readiness'}>
+          {voiceReady ? '🗣' : '🔇'} {sttReady ? '👂' : '·'}
         </span>
+        <span className="cc-note">{MODEL_LIMITS_NOTE}</span>
       </div>
     </div>
   )

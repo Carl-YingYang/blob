@@ -108,12 +108,17 @@ export function BlobFace({ state, size = 96, title }: BlobFaceProps): React.JSX.
             <path d="M46 68 Q60 84 74 68 Q60 76 46 68 Z" fill="#3A2E78" />
           </g>
         ) : state === 'speaking' ? (
-          <g className="blob-mouth-speaking">
-            <ellipse cx="60" cy="72" rx="10" ry="6" fill="#3A2E78">
-              <animate attributeName="ry" values="3;6;3;6;3" dur="0.55s" repeatCount="indefinite" />
-              <animate attributeName="rx" values="9;11;9;11;9" dur="0.55s" repeatCount="indefinite" />
-            </ellipse>
-          </g>
+          prefersReducedMotion ? (
+            // Reduced motion: a static open mouth — speaking is still visible.
+            <ellipse cx="60" cy="72" rx="10" ry="5" fill="#3A2E78" />
+          ) : (
+            <g className="blob-mouth-speaking">
+              <ellipse cx="60" cy="72" rx="10" ry="6" fill="#3A2E78">
+                <animate attributeName="ry" values="3;6;3;6;3" dur="0.55s" repeatCount="indefinite" />
+                <animate attributeName="rx" values="9;11;9;11;9" dur="0.55s" repeatCount="indefinite" />
+              </ellipse>
+            </g>
+          )
         ) : state === 'listening' ? (
           <ellipse cx="60" cy="72" rx="9" ry="4.5" fill="#3A2E78" />
         ) : state === 'error' ? (

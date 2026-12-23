@@ -220,7 +220,7 @@ export const STATE_TRANSITIONS: Record<CompanionState, CompanionState[]> = {
   transcribing: ['transcript-ready', 'idle', 'error'],
   'transcript-ready': ['thinking', 'idle', 'error'],
   thinking: ['speaking', 'idle', 'error', 'offline'],
-  speaking: ['idle', 'error'],
+  speaking: ['idle', 'error', 'thinking'],
   error: ['idle', 'listening', 'thinking', 'offline'],
   offline: ['idle', 'thinking']
 }

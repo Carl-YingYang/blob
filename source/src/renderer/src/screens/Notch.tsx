@@ -48,6 +48,8 @@ export default function NotchScreen(): React.JSX.Element {
   const micPhase = store.get().micPhase
   const transcript = store.get().transcript
   const messages = store.get().messages.slice(-2)
+  const speechPlaying = store.get().speechPlaying
+  const speechGenerating = store.get().speechGenerating
 
   const statusText = paused
     ? 'Paused'
@@ -55,11 +57,15 @@ export default function NotchScreen(): React.JSX.Element {
       ? 'Not set up — open the dashboard'
       : llm?.state === 'loading'
         ? 'Waking my brain up…'
-        : busy
-          ? 'Thinking…'
-          : face === 'sleepy'
-            ? 'Zzz… click me!'
-            : 'Press Ctrl+Alt+Space anytime'
+        : speechPlaying
+          ? 'Speaking…'
+          : busy
+            ? 'Thinking…'
+            : speechGenerating
+              ? 'Generating voice…'
+              : face === 'sleepy'
+                ? 'Zzz… click me!'
+                : 'Press Ctrl+Alt+Space anytime'
 
   return (
     <div
@@ -79,6 +85,13 @@ export default function NotchScreen(): React.JSX.Element {
       <div className="notch-status">
         <span className={`status-dot ${llm?.state === 'ready' ? 'ok' : llm && !llm.fileExists ? 'err' : 'warn'}`} />
         <span>{statusText}</span>
+        {speechPlaying && (
+          <span className="cc-speaking-indicator" aria-hidden>
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
         <button
           className="small"
           style={{ marginLeft: 'auto' }}

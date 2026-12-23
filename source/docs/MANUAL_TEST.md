@@ -1,4 +1,4 @@
-# Blob — Manual Testing Checklist (v0.3.1)
+# Blob — Manual Testing Checklist (v0.4)
 
 Do the tests in order on a real Windows machine (8 GB RAM is the acceptance
 target). Write down what happened. "Verified in CI" means it was already proven
@@ -83,6 +83,77 @@ that NEEDS HUMAN CHECK.
 - [ ] Disconnect the internet → cloud chat gives a friendly "no internet" error; switch to Built-in AI → chat works offline again (no automatic switching ever happens).
 - [ ] While cloud mode is active, the same hotkey/Stop/Retry/Clear behavior as local mode.
 - Result: ________________________________________
+
+## v0.4 — Live text + voice streaming (Windows checklist)
+
+> Speech now starts WHILE the reply is still being written. These steps need a
+> real Windows machine with speakers (and a mic for the STT regression).
+> Every step below was NOT executable in the build sandbox — no audio device,
+> no Hugging Face CDN access for the Kokoro model.
+
+### Test A — TTS model readiness
+- [ ] Start Blob → Setup & Health → the Kokoro component shows ready (or press Fix to download once).
+- [ ] Console shows no fatal `KokoroTTS.from_pretrained` error. The old
+      "Unable to determine content-length … expand buffer" warnings are benign.
+- [ ] `localStorage.setItem('blobDebugPerf','1')` before testing to see `[blob-perf]` timing logs.
+- Result: ________________________________________
+
+### Test B — Basic Test Voice
+- [ ] Settings → Voice → "Test voice": a sentence is spoken.
+- [ ] Change speech speed (e.g. 0.8 / 1.25) → the pace audibly changes.
+- [ ] Voice dropdown lists all Kokoro voices after "List available voices".
+- Result: ________________________________________
+
+### Test C — Short response
+- [ ] Ask a short question. Text appears immediately; the first spoken sentence starts before the reply finishes.
+- [ ] Status pill goes Thinking… → Speaking… (they may overlap in time).
+- Result: ________________________________________
+
+### Test D — Long response
+- [ ] Ask for a longer explanation. Text keeps scrolling while speech plays; the voice continues through the whole reply.
+- [ ] With `blobDebugPerf` on, note `[blob-perf]`: `firstChunkMs`, `firstPlayMs`, `rtf` (RTF < 1 = generation faster than playback on your hardware).
+- Result: ________________________________________
+
+### Test E — Audio continuity
+- [ ] No long silent gaps between sentences; no overlapping or repeated sentences; no missing tail sentence.
+- [ ] `[blob-perf]` avgGapMs/maxGapMs stay small (tens of ms).
+- Result: ________________________________________
+
+### Test F — Cancellation
+- [ ] Press Stop mid-generation → audio stops immediately, no delayed playback.
+- [ ] Press Stop during playback → same.
+- [ ] Send a new request while speech plays → old audio never resumes or bleeds into the new reply.
+- [ ] Disable speech in Settings mid-reply → audio stops at once.
+- Result: ________________________________________
+
+### Test G — Settings lifecycle
+- [ ] Toggle speech off → text chat stays completely normal.
+- [ ] Re-enable → the SAME loaded model is reused (no second download, no duplicate worker; RAM flat).
+- [ ] Change voice + speed → next reply uses them.
+- Result: ________________________________________
+
+### Test H — Repeated use + memory
+- [ ] Send 5+ consecutive messages. RAM should stay roughly flat (chunks are freed after playback).
+- [ ] Pause Blob from the tray and resume → speech still works, no stale audio.
+- Result: ________________________________________
+
+### Test I — Regression (must still pass)
+- [ ] Whisper mic transcription works (Test E from v0.3 still applies).
+- [ ] Dev console: no `no available backend found` (the v0.3.1 WASM fix is intact).
+- [ ] Production build output still ships `ort-wasm-simd-threaded.jsep-*.wasm/.mjs` assets.
+- Result: ________________________________________
+
+## Performance instrumentation (v0.4)
+
+- Enable: `localStorage.setItem('blobDebugPerf', '1')` (disable: remove the key or set `'0'`).
+- Logged per reply under `[blob-perf]` (timing/ids only — never message content):
+  `firstSentenceMs` (session start → first sentence sent), `firstChunkMs` (→ first audio chunk),
+  `firstPlayMs` (→ audible playback), `chunks`, `totalGenMs`, `totalAudioMs`,
+  `rtf` (generation ÷ audio duration; <1 = keeps up), `avgGapMs`/`maxGapMs`
+  (silence between chunks), `totalPlaybackMs`; plus a one-shot `llm-first-token` event.
+- Sandbox prototype (contract-identical synthetic engine, real scheduling): first chunk at ~1.0 s
+  into a ~2.4 s text stream, 5/5 chunks sequential, avg gap 0 ms. Real-hardware RTF must be
+  measured on the target machine (Test D).
 
 ## Known-good from CI (do not need re-testing, but note anomalies)
 - Embedded engine loads Qwen3 GGUF and streams replies (proven on Linux CI in dev mode AND inside the packaged app with asar-unpacked binaries).

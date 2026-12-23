@@ -3,6 +3,7 @@ import { DEFAULT_HOTKEY, DEFAULT_SYSTEM_PROMPT, MODEL_LIMITS_NOTE, CLOUD_PROVIDE
 import type { CloudCredentialInfo, CloudModelInfo, CloudProviderId, CloudTestResult, DisplayMode, NotchPosition, OllamaStatus, Personality, Settings, SttLanguage } from '@shared/types'
 import type { LlmCatalogItem, TagModelLite } from '@preload/api-types'
 import { store } from '../store'
+import { getTts } from '../hooks/chat'
 import { BlobFace } from '../components/BlobFace/BlobFace'
 
 /** Settings (v0.2) — display modes, notch behavior, personality, AI, voice, privacy. */
@@ -382,25 +383,29 @@ function VoiceButtons(p: {
   update: (patch: Partial<Settings>) => void
 }): React.JSX.Element {
   const [micTest, setMicTest] = useState<string | null>(null)
+  // v0.4: reuse the SHARED engine (one Kokoro instance per window) instead of
+  // constructing + disposing separate workers. speakOnce cancels any active
+  // chat speech first so audio never overlaps; the engine itself is NEVER
+  // disposed here — that would kill the shared model for chat too.
   const listVoices = async (): Promise<void> => {
-    const { TextToSpeech } = await import('../services/speech/TextToSpeech')
-    const engine = new TextToSpeech()
+    const engine = getTts()
     try {
       p.setTtsVoices(await engine.load())
     } catch (err) {
       p.setTtsVoices([`Failed: ${err instanceof Error ? err.message : 'unknown'}`])
-    } finally {
-      engine.dispose()
     }
   }
   const testVoice = async (): Promise<void> => {
     p.setVoiceTestBusy(true)
     try {
-      const { TextToSpeech } = await import('../services/speech/TextToSpeech')
-      const engine = new TextToSpeech()
+      const engine = getTts()
       await engine.load()
-      await engine.speak('Hello! I am Blob, your desktop buddy.', p.settings.ttsVoice ?? 'af_heart', p.settings.speechRate, `t-${Date.now()}`)
-      engine.dispose()
+      await engine.speakOnce(
+        'Hello! I am Blob, your desktop buddy.',
+        p.settings.ttsVoice ?? 'af_heart',
+        p.settings.speechRate,
+        `t-${Date.now()}`
+      )
     } finally {
       p.setVoiceTestBusy(false)
     }

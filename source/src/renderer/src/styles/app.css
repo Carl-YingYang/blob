@@ -741,3 +741,175 @@ label {
 .status-dot.ok { background: var(--ok); }
 .status-dot.warn { background: var(--warn); }
 .status-dot.err { background: var(--danger); }
+
+/* ============================================================================
+   v0.4 — Clean companion conversation screen (dashboard Chat tab)
+   Dark, minimal, focused: companion area, streamed response, one composer.
+   Thinking (text) and speaking (audio) are independent signals.
+   ========================================================================== */
+
+.companion-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 10px;
+  padding: 18px 18px 12px;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  overflow: hidden;
+}
+
+.cc-companion {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 4px;
+}
+
+.cc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-dim);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 80%, var(--text) 6%);
+}
+
+.cc-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  flex: none;
+}
+
+.cc-thinking .cc-status-dot { background: var(--primary-soft); }
+.cc-voice .cc-status-dot { background: var(--warn); }
+.cc-speaking .cc-status-dot { background: var(--accent); }
+.cc-listening .cc-status-dot { background: var(--primary); }
+.cc-paused .cc-status-dot { background: var(--text-dim); }
+.cc-offline .cc-status-dot { background: var(--warn); }
+.cc-error .cc-status-dot { background: var(--danger); }
+
+.cc-speaking-indicator {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+  margin-left: 2px;
+}
+
+.cc-speaking-indicator i {
+  width: 3px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: cc-voice-bar 0.7s ease-in-out infinite;
+}
+
+.cc-speaking-indicator i:nth-child(2) { animation-delay: 0.15s; }
+.cc-speaking-indicator i:nth-child(3) { animation-delay: 0.3s; }
+
+@keyframes cc-voice-bar {
+  0%, 100% { height: 4px; }
+  50% { height: 11px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cc-speaking-indicator i { animation: none; height: 8px; }
+}
+
+.cc-response {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Airier, quieter messages inside the conversation screen only. */
+.companion-chat .chat-list {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.companion-chat .chat-list .msg {
+  max-width: 82%;
+  padding: 6px 2px;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  line-height: 1.55;
+  font-size: 14.5px;
+}
+
+.companion-chat .chat-list .msg.assistant {
+  align-self: flex-start;
+  color: var(--text);
+}
+
+.companion-chat .chat-list .msg.user {
+  align-self: flex-end;
+  color: var(--text-dim);
+  font-size: 13.5px;
+}
+
+.cc-error {
+  padding: 4px 6px 0;
+}
+
+.cc-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.cc-ghost {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  border-radius: 999px;
+  padding: 3px 12px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.cc-ghost:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--primary-soft);
+}
+
+.cc-ghost:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.cc-modes {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-dim);
+  letter-spacing: 2px;
+}
+
+.cc-note {
+  font-size: 11px;
+  color: var(--text-dim);
+  max-width: 40%;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .cc-note { display: none; }
+}

@@ -91,15 +91,6 @@ export default function SetupHealthScreen(): React.JSX.Element {
 
   const downloadTts = async (): Promise<void> => {
     const engine = getTts()
-    engine.configure({
-      onProgress: (pct) => setTtsPct(pct),
-      onState: (s) => {
-        if (s === 'ready') {
-          void window.blob.setSettings({ kokoroDownloaded: true })
-          void refresh()
-        }
-      }
-    })
     try {
       await engine.load()
       await window.blob.setSettings({ kokoroDownloaded: true })
@@ -123,6 +114,20 @@ export default function SetupHealthScreen(): React.JSX.Element {
 
   const [sttPct, setSttPct] = useState<number | null>(null)
   const [ttsPct, setTtsPct] = useState<number | null>(null)
+
+  // v0.4: the shared TTS engine accumulates listeners, so subscribe ONCE per
+  // mount (not per download click) and unsubscribe on unmount.
+  useEffect(() => {
+    return getTts().configure({
+      onProgress: (pct) => setTtsPct(pct),
+      onState: (s) => {
+        if (s === 'ready') {
+          void window.blob.setSettings({ kokoroDownloaded: true })
+          void refresh()
+        }
+      }
+    })
+  }, [refresh])
 
   const loadNow = async (): Promise<void> => {
     await window.blob.loadLlmNow()
