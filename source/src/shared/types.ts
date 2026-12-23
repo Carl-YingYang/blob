@@ -107,6 +107,8 @@ export interface Settings {
   ttsEnabled: boolean
   autoSendTranscript: boolean
   sttLanguage: SttLanguage
+  /** v0.5: optional energy-based end-of-utterance detection (default off). */
+  silenceDetection: boolean
   ttsVoice: string | null
   speechRate: number
   whisperDownloaded: boolean

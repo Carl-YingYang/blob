@@ -4,6 +4,7 @@ import { useChat } from '../hooks/chat'
 import { useFace, touchActivity } from '../hooks/face'
 import { BlobFace } from '../components/BlobFace/BlobFace'
 import { TranscriptReviewInline } from '../components/Chat/TranscriptReview'
+import { describeProviderStatus } from '@shared/providerStatus'
 
 /**
  * Compact companion notch (R3/R4): face + one-line status + quick input.
@@ -48,18 +49,34 @@ export default function NotchScreen(): React.JSX.Element {
   const micPhase = store.get().micPhase
   const transcript = store.get().transcript
   const messages = store.get().messages.slice(-2)
+  const speechPlaying = store.get().speechPlaying
+  const speechGenerating = store.get().speechGenerating
+  // v0.5: honest provider status — never claims a missing local brain when
+  // cloud AI is the active backend.
+  const provider = describeProviderStatus({
+    settings,
+    llm,
+    cloudCredentials: store.get().cloudCredentials
+  })
+  const providerOff = provider.tone !== 'ok'
 
   const statusText = paused
     ? 'Paused'
-    : llm && !llm.fileExists
+    : providerOff && provider.tone === 'warn' && settings?.backend !== 'cloud'
       ? 'Not set up — open the dashboard'
-      : llm?.state === 'loading'
-        ? 'Waking my brain up…'
-        : busy
-          ? 'Thinking…'
-          : face === 'sleepy'
-            ? 'Zzz… click me!'
-            : 'Press Ctrl+Alt+Space anytime'
+      : settings?.backend === 'cloud'
+        ? `Cloud AI · ${settings.cloudProvider}`
+        : llm?.state === 'loading'
+          ? 'Waking my brain up…'
+          : speechPlaying
+            ? 'Speaking…'
+            : busy
+              ? 'Thinking…'
+              : speechGenerating
+                ? 'Generating voice…'
+                : face === 'sleepy'
+                  ? 'Zzz… click me!'
+                  : 'Press Ctrl+Alt+Space anytime'
 
   return (
     <div
@@ -79,6 +96,13 @@ export default function NotchScreen(): React.JSX.Element {
       <div className="notch-status">
         <span className={`status-dot ${llm?.state === 'ready' ? 'ok' : llm && !llm.fileExists ? 'err' : 'warn'}`} />
         <span>{statusText}</span>
+        {speechPlaying && (
+          <span className="cc-speaking-indicator" aria-hidden>
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
         <button
           className="small"
           style={{ marginLeft: 'auto' }}
@@ -124,19 +148,24 @@ export default function NotchScreen(): React.JSX.Element {
 function ComposerRow(p: { chat: ReturnType<typeof useChat>; busy: boolean }): React.JSX.Element {
   const ref = useRef<HTMLTextAreaElement>(null)
   const micPhase = store.get().micPhase
-  const recording = micPhase === 'recording'
+  const recording = micPhase === 'recording' || micPhase === 'listening'
 
   return (
     <div className="composer-input">
       <button
         className={`mic-btn ${recording ? 'recording' : micPhase === 'transcribing' || micPhase === 'requesting' ? 'busy' : 'ready'}`}
-        onClick={recording ? p.chat.finishRecording : () => void p.chat.toggleMic()}
+        onClick={recording ? p.chat.finishRecording : () => void p.chat.startDictation()}
         disabled={p.busy || micPhase === 'transcribing' || micPhase === 'requesting'}
-        title="Push to talk"
-        aria-label="Push to talk"
+        title={recording ? 'Stop recording and transcribe' : 'Push to talk'}
+        aria-label={recording ? 'Stop recording and transcribe' : 'Push to talk'}
       >
         {recording ? '■' : '🎙'}
       </button>
+      {recording && (
+        <button className="small" onClick={p.chat.cancelRecording} title="Cancel dictation (nothing is sent)" aria-label="Cancel dictation">
+          ✕
+        </button>
+      )}
       <textarea
         ref={ref}
         rows={1}

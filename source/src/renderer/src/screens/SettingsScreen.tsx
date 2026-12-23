@@ -3,6 +3,7 @@ import { DEFAULT_HOTKEY, DEFAULT_SYSTEM_PROMPT, MODEL_LIMITS_NOTE, CLOUD_PROVIDE
 import type { CloudCredentialInfo, CloudModelInfo, CloudProviderId, CloudTestResult, DisplayMode, NotchPosition, OllamaStatus, Personality, Settings, SttLanguage } from '@shared/types'
 import type { LlmCatalogItem, TagModelLite } from '@preload/api-types'
 import { store } from '../store'
+import { getTts } from '../hooks/chat'
 import { BlobFace } from '../components/BlobFace/BlobFace'
 
 /** Settings (v0.2) — display modes, notch behavior, personality, AI, voice, privacy. */
@@ -222,6 +223,23 @@ export default function SettingsScreen(): React.JSX.Element {
             <option value="tl">Tagalog / Filipino</option>
           </select>
         </div>
+        <Toggle
+          label="Automatically send dictated messages (after you press Stop)"
+          checked={settings.autoSendTranscript}
+          onChange={(v) => update({ autoSendTranscript: v })}
+        />
+        <p className="muted" style={{ marginTop: 0 }}>
+          When OFF, the finished transcript is placed in the composer for review — edit it, then press Send.
+        </p>
+        <Toggle
+          label="End dictation automatically after a short pause (experimental)"
+          checked={settings.silenceDetection}
+          onChange={(v) => update({ silenceDetection: v })}
+        />
+        <p className="muted" style={{ marginTop: 0 }}>
+          Optional energy-based silence detection with hysteresis — normal pauses do not cut you off, and the Stop
+          button always works.
+        </p>
         <div className="row spread" style={{ marginTop: 8 }}>
           <span>Speech speed</span>
           <input
@@ -382,25 +400,45 @@ function VoiceButtons(p: {
   update: (patch: Partial<Settings>) => void
 }): React.JSX.Element {
   const [micTest, setMicTest] = useState<string | null>(null)
+  const [voiceTest, setVoiceTest] = useState<string | null>(null)
+  // v0.4: reuse the SHARED engine (one Kokoro instance per window) instead of
+  // constructing + disposing separate workers. speakOnce cancels any active
+  // chat speech first so audio never overlaps; the engine itself is NEVER
+  // disposed here — that would kill the shared model for chat too.
   const listVoices = async (): Promise<void> => {
-    const { TextToSpeech } = await import('../services/speech/TextToSpeech')
-    const engine = new TextToSpeech()
+    const engine = getTts()
     try {
       p.setTtsVoices(await engine.load())
     } catch (err) {
       p.setTtsVoices([`Failed: ${err instanceof Error ? err.message : 'unknown'}`])
-    } finally {
-      engine.dispose()
     }
   }
   const testVoice = async (): Promise<void> => {
     p.setVoiceTestBusy(true)
+    setVoiceTest('Loading voice model…')
     try {
-      const { TextToSpeech } = await import('../services/speech/TextToSpeech')
-      const engine = new TextToSpeech()
+      const engine = getTts()
       await engine.load()
-      await engine.speak('Hello! I am Blob, your desktop buddy.', p.settings.ttsVoice ?? 'af_heart', p.settings.speechRate, `t-${Date.now()}`)
-      engine.dispose()
+      // Audio unlock happens inside this click handler (user gesture).
+      const unlocked = await engine.prepareAudioFromGesture()
+      if (!unlocked) {
+        setVoiceTest('✕ Audio device could not be unlocked — click Blob once, then test again.')
+        return
+      }
+      setVoiceTest(`Speaking… (voice ${p.settings.ttsVoice ?? 'af_heart'}, ${p.settings.speechRate.toFixed(1)}×)`)
+      await engine.speakOnce(
+        'Hello! I am Blob, your desktop buddy.',
+        p.settings.ttsVoice ?? 'af_heart',
+        p.settings.speechRate,
+        `t-${Date.now()}`
+      )
+      const d = engine.diagnostics()
+      setVoiceTest(
+        `✓ Test sentence generated AND played. Context: ${d.audio.contextState}, chunks played back to back.` +
+          (d.audio.lastUnlock?.ok === false ? ' (unlock issue was recovered)' : '')
+      )
+    } catch (err) {
+      setVoiceTest(`✕ Test failed: ${err instanceof Error ? err.message : 'unknown error'}`)
     } finally {
       p.setVoiceTestBusy(false)
     }
@@ -443,6 +481,7 @@ function VoiceButtons(p: {
         <button className="small" onClick={() => void testMic()}>
           Test microphone
         </button>
+        {voiceTest && <span className="muted">{voiceTest}</span>}
         {micTest && <span className="muted">{micTest}</span>}
       </div>
     </div>

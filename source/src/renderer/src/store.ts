@@ -6,6 +6,7 @@ import { canTransition } from '@shared/constants'
 import type {
   ActiveWindowContext,
   ChatMessage,
+  CloudCredentialInfo,
   CompanionState,
   DownloadProgressInfo,
   HealthReport,
@@ -15,6 +16,7 @@ import type {
   Settings
 } from '@shared/types'
 import type { TagModelLite } from '@preload/api-types'
+import type { DictationSnapshot } from './services/speech/dictation'
 
 export type MicPhase =
   | 'ready'
@@ -42,6 +44,17 @@ export interface AppState {
   transcript: string | null
   pullProgress: Record<string, PullProgress>
   speaking: boolean
+  /** v0.4: independent speech signals (audio streaming vs playback). */
+  speechGenerating: boolean
+  speechPlaying: boolean
+  /** v0.5: actual pause state of audio playback (context suspend). */
+  speechPaused: boolean
+  /** v0.5: the assistant message currently being spoken (auto or Read Aloud). */
+  speakingMessageId: string | null
+  /** v0.5: live dictation snapshot (partial/stable transcript, level, phase). */
+  dictation: DictationSnapshot | null
+  /** v0.5: fetched cloud credential statuses for provider-aware status lines. */
+  cloudCredentials: CloudCredentialInfo[] | null
   // v0.2
   dashboardTab: 'home' | 'chat' | 'setup' | 'settings'
   llm: LlmStateInfo | null
@@ -67,6 +80,12 @@ export const store = createStore<AppState>({
   transcript: null,
   pullProgress: {},
   speaking: false,
+  speechGenerating: false,
+  speechPlaying: false,
+  speechPaused: false,
+  speakingMessageId: null,
+  dictation: null,
+  cloudCredentials: null,
   dashboardTab: 'home',
   llm: null,
   llmDownload: null,
@@ -89,6 +108,30 @@ export function setCompanionState(next: CompanionState): boolean {
 
 export function newRequestId(): string {
   return `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+/**
+ * v0.4: keep the mascot state in sync with ACTUAL speech playback.
+ * Thinking (LLM generating) and speaking (audio playing) overlap freely;
+ * the mouth follows real audio, not the fact that text is still streaming.
+ */
+export function syncCompanionForSpeech(): void {
+  const s = store.get()
+  if (s.speechPlaying) {
+    // idle→speaking is intentionally not a legal direct jump (state machine
+    // contract); route through thinking, which is legal from both idle and
+    // thinking, then speaking.
+    if (s.companionState === 'thinking' || s.companionState === 'idle') {
+      setCompanionState('thinking')
+      setCompanionState('speaking')
+    }
+    return
+  }
+  if (s.companionState === 'speaking') {
+    // Audio stopped: back to thinking while text is still generating, else idle.
+    if (s.speechGenerating || s.activeRequestId !== null) setCompanionState('thinking')
+    else setCompanionState('idle')
+  }
 }
 
 /** Pure message-list reducer used by the chat UI. */

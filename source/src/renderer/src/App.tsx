@@ -3,7 +3,7 @@ import { store, mergePullProgress, setCompanionState } from './store'
 import Dashboard from './screens/Dashboard'
 import NotchScreen from './screens/Notch'
 import SmokeScreen from './screens/Smoke'
-import { wireChatChunks, speakReply, stopEverything } from './hooks/chat'
+import { wireChatChunks, stopEverything, getTts } from './hooks/chat'
 import type { PullProgress, Settings } from '@shared/types'
 import type { TagModelLite } from '@preload/api-types'
 
@@ -38,7 +38,12 @@ export default function App(): React.JSX.Element {
 
     // Live pushes
     const unsubs = [
-      window.blob.onSettingsChanged(({ settings }) => store.set({ settings })),
+      window.blob.onSettingsChanged(({ settings }: { settings: Settings }) => {
+        const prevTts = store.get().settings?.ttsEnabled
+        store.set({ settings })
+        // Disabling speech mid-response must stop audio immediately.
+        if (prevTts && settings && !settings.ttsEnabled) getTts().stopPlayback()
+      }),
       window.blob.onModelsChanged(({ models }) => store.set({ models: models as TagModelLite[] })),
       window.blob.onContextChanged((ctx) => store.set({ context: ctx })),
       window.blob.onExpandedChanged(({ expanded }) => store.set({ expanded })),
@@ -59,9 +64,8 @@ export default function App(): React.JSX.Element {
         store.set({ llmDownload: p })
         if (p.done) void window.blob.health().then((health) => store.set({ health }))
       }),
-      wireChatChunks((requestId) => {
-        void speakReply(requestId)
-      })
+      // v0.4: speech is driven live by the chunk handler (no post-done speak).
+      wireChatChunks()
     ]
     return () => {
       disposed = true

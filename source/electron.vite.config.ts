@@ -46,7 +46,19 @@ export default defineConfig({
         '@': r('src/renderer'),
         '@shared': r('src/shared'),
         '@preload': r('src/preload')
-      }
+      },
+      // v0.5.1: guarantee ONE @huggingface/transformers (and ORT) instance in
+      // the bundle. kokoro-js and the workers import the same package; without
+      // dedupe, bundling can produce two runtime instances, and the env
+      // wasmPaths configured by the workers would not reach the copy KokoroTTS
+      // actually executes → "No available backend found".
+      dedupe: ['@huggingface/transformers', 'onnxruntime-web', 'onnxruntime-common', 'kokoro-js']
+    },
+    optimizeDeps: {
+      // Keep kokoro-js out of esbuild pre-bundling so its bare
+      // `@huggingface/transformers` import resolves through Vite to the SAME
+      // pre-bundled instance the workers use (dev-mode duplicate otherwise).
+      exclude: ['kokoro-js']
     },
     plugins: [react()]
   }

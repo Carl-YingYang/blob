@@ -1,4 +1,4 @@
-# Blob Architecture (v0.3.1)
+# Blob Architecture (v0.5)
 
 Blob is an Electron application with a strict process separation. One sentence
 per boundary: the main process owns everything that touches the OS or the
@@ -67,6 +67,171 @@ a typed, allowlisted wall between them.
   which previously killed the wasm backend ("no available backend found").
   transformers.js 3.8.1 and kokoro-js 1.2.1 share the same onnxruntime-web
   singleton, so one configuration covers both workers.
+
+### v0.5.1 hotfix — dictation clock + Kokoro wasm instance
+
+Two defects found on Windows were fixed:
+
+1. **Dictation crashed at startup** ("TypeError: this.deps.now is not a
+   function"): `DictationDeps.now` is optional and the production wiring does
+   not supply it, but the controller called `this.deps.now!()` in nine
+   places. The controller now has a safe internal clock
+   (`private now(): number { return this.deps.now?.() ?? Date.now() }`) used
+   everywhere; test injection still works. Mic startup failures surface a
+   friendly error and never leave the UI stuck in "Listening".
+2. **Kokoro never loaded** ("No available adapters." → "No available backend
+   found" → "Unable to determine content-length…"): kokoro-js re-exports its
+   OWN `env` proxy over the transformers copy that `KokoroTTS` actually uses;
+   the worker only configured the app's copy, so under Vite bundling Kokoro's
+   ONNX Runtime kept default wasm paths, fetched a missing asset (responses
+   without content-length) and died. Both workers now configure BOTH
+   instances through `workers/ortWasmConfig.ts` (same-origin `.wasm`/`.mjs`
+   URLs — the v0.3.1 fix is preserved), `electron.vite.config.ts` dedupes
+   `@huggingface/transformers`/`onnxruntime-*`/`kokoro-js` into ONE runtime
+   instance (verified: a single ORT inside the built tts.worker chunk), and
+   kokoro-js is excluded from esbuild pre-bundling so dev mode shares the
+   instance too. WebGPU is attempted only after `requestAdapter()` returns a
+   REAL adapter (`workers/gpuDetect.ts`) — the `navigator.gpu` presence check
+   was producing transformers' "No available adapters." noise. `TextToSpeech.
+   load()` now rejects with the ORIGINAL worker error, a failed load
+   terminates the worker so retry starts clean, and Settings shows the real
+   reason. Diagnostics use `[blob-stt]` / `[blob-tts]` prefixes (states and
+   errors only — never audio, transcripts, or keys).
+
+### Live dictation pipeline (v0.5)
+
+Dictation is now LIVE: words appear while the user is still speaking.
+
+**Capture** (`services/speech/recorder.ts`): one `getUserMedia` mono stream;
+capture runs on the AUDIO THREAD via an AudioWorklet processor
+(`workers/pcmCaptureWorkletSource.ts`, loaded from a Blob URL — no bundler
+edge cases) with an explicit ScriptProcessorNode fallback when the worklet
+cannot be registered. Samples are kept at the DEVICE rate (never assumed —
+`ctx.sampleRate` is inspected; 44.1 kHz and 48 kHz both occur). The v0.4
+every-Nth-sample downsampling is gone: windows are converted with a
+band-limited windowed-sinc resampler (`services/speech/resample.ts`,
+pure + unit-tested; 12 kHz test tones are attenuated instead of aliased).
+
+**Lifecycle**: permission/device errors produce precise messages
+(`MIC_PERMISSION_DENIED`, `MIC_DEVICE_MISSING`), device disconnect finalizes
+cleanly, cancel discards everything and ALWAYS stops every track and closes
+the AudioContext, the 45 s hard cap actually fires (the v0.4 timer referenced
+`stop()` without calling it), double-stop is idempotent, and repeated
+start/stop is supported.
+
+**Live windows** (`services/speech/dictation.ts` — DictationController):
+raw audio accumulates in a bounded buffer (45 s cap); a 350 ms scheduler
+emits a rolling window once ≥3 s of NEW speech exists (max 8 s per window,
+0.5 s context overlap, serialized inference — one Whisper job at a time).
+Each window result is reconciled by word-level stable-prefix diffing
+(`services/speech/reconcile.ts`): repeated words become STABLE text (never
+rewritten), the rest stays PENDING and is re-rendered in place — the classic
+"Hello Hello Blob" duplication is structurally impossible (hypothesis
+context-echo is stripped first). The STT service adds a bounded queue
+(max 2 waiting jobs; the OLDEST is dropped under backpressure and its span
+is re-covered later — nothing is lost).
+
+**Finalization**: explicit Stop (or optional energy-based silence detection
+with hysteresis, OFF by default) flushes the recording, runs ONE full-utterance
+Whisper pass at 16 kHz, reconciles it with the partials (empty/degenerate
+finals fall back to the best partial view), then:
+- `autoSendTranscript` (default ON) → the text is submitted EXACTLY ONCE per
+  session id; empty, cancelled, failed or stale sessions can never submit.
+- OFF → the final text is inserted into the composer for review (Send/Discard).
+The mic lifecycle is separate from chat Stop (Composer callbacks
+`onMicStart/onMicStop/onMicCancel/onChatStop`; the v0.4 wiring bug where mic
+Stop called `chat.stop` is fixed and regression-tested via composerBehavior).
+
+### TTS audio repair (v0.5)
+
+**Audio unlock**: Chromium only allows audio after a user gesture. The
+renderer now calls `getTts().prepareAudioFromGesture()` INSIDE the gesture
+handlers (Send, mic Stop/auto-submit, Test Voice, Read Aloud) BEFORE the
+async response begins; the shared per-window AudioContext is created and
+`resume()` is AWAITED — result observable via `engine.diagnostics()`, never
+swallowed.
+
+**No silent drops** (`services/speech/AudioQueue.ts`): every chunk is
+validated (`services/speech/pcm.ts`: finite, non-zero, sane rate, positive
+duration; peak/RMS/duration diagnostics — magnitudes only, never content).
+Outcomes are explicit: scheduled → held in a BOUNDED pending buffer while the
+device is unavailable (~24 chunks; overflow fails the session with a clear
+message) → rejected with a diagnostic (invalid PCM) → diagnosed once per
+streak (all-zero audio surfaces "the engine produced silent audio" instead of
+a fake Speaking state). Bookkeeping stays consistent in every path, so
+sessions still complete and backpressure recovers.
+
+**Races**: per-request lifecycle records preserve text AND finish requests
+that arrive before the session exists (model load / RAM gate in flight);
+startup is single-flight (concurrent starts share one promise); the chat hook
+feeds chunks through a per-request promise chain (order guaranteed); Read
+Aloud (`readAloud`) always restarts from the beginning and replaces current
+speech; pause/resume use `AudioContext.suspend/resume` (queue position
+preserved — never a worker restart).
+
+**Read Aloud UI**: completed assistant messages get subtle Read/Pause/Resume/
+Stop controls driven by the store signals (`speakingMessageId`,
+`speechPaused`); the shared engine is reused — no per-message workers.
+
+### Provider status + RAM gate (v0.5)
+
+`shared/providerStatus.ts` derives readiness from the ACTIVE backend: cloud
+providers show consent/key/model status (never "no brain yet" while Groq is
+selected); built-in AI shows local model states. The TTS RAM gate now counts
+the local LLM as loaded ONLY when built-in AI is the active backend — cloud
+sessions are no longer unfairly blocked on an 8 GB machine.
+
+### Live text + voice streaming (v0.4)
+
+The assistant reply and its voice now run as ONE synchronized pipeline: the
+first complete sentence is spoken while the LLM is still writing.
+
+**Lifecycle per response**
+
+1. `useChat().send` creates `requestId` and sets `activeRequestId`.
+2. `wireChatChunks` receives each Groq chunk, patches the visible text, and —
+   only in the window that sent the request (`activeRequestId` gate, prevents
+   the notch + dashboard double-speaking) — fire-and-forget feeds it to the
+   speech engine. The text path is NEVER awaited on TTS.
+3. The engine (`TextToSpeech`) opens a session: cancels any previous one,
+   lazily ensures the shared Kokoro model (loads only if the user already
+   consented to the download), then streams text to the worker with bounded
+   backpressure (at most 4 unplayed audio chunks ahead; buffered text is
+   never dropped).
+4. The worker normalizes + segments text (`normalizeForSpeech`,
+   `extractSentences`), synthesizes each sentence via kokoro-js `stream()`
+   (verified signature; TextSplitterStream is deliberately NOT used because
+   of hexgrad/kokoro#343), and posts `audio-chunk` (raw mono PCM, transferred).
+5. `AudioQueue` schedules chunks gaplessly on one AudioContext (each chunk
+   starts exactly when the previous ends; late chunks start immediately).
+6. The session finishes only after the worker's `stream-finished` AND the
+   queue drained; performance metrics are logged when `blobDebugPerf` is on.
+
+**Worker protocol** (`workers/ttsProtocol.ts`, fully typed): `load`,
+`start-stream`, `push-text`, `finish-stream`, `cancel-stream`, `generate`
+(legacy smoke), `dispose` → `load-progress`, `ready` (voices + device),
+`audio-chunk` (requestId+seq), `stream-finished`, `error`.
+
+**Cancellation**: Stop / new response / clear / disable speech / pause /
+window close / worker crash / response error all funnel into
+`TextToSpeech.cancelAll()` — audio sources stop immediately, buffers clear,
+the worker drops stale generations, and every result is filtered by
+`requestId` (engine + queue), so late chunks from an old response can never
+play. Sentence-level ONNX runs cannot be aborted mid-device; their results
+are discarded instead (documented limitation).
+
+**Shared model lifecycle**: one `TextToSpeech` singleton per window
+(`getTts()`); Settings Test Voice and Setup & Health subscribe to it instead
+of constructing workers, and never dispose the shared engine. Speech states
+are independent signals in the store (`speechGenerating`, `speechPlaying`);
+`syncCompanionForSpeech` derives the mascot state so the mouth follows real
+audio playback, thinking and speaking overlap freely, and errors always reset
+the state.
+
+**Device**: WebGPU is used only when the runtime exposes a GPU adapter AND
+`from_pretrained` succeeds with it; any failure falls back to the WASM runtime
+(whose assets are bundled by the v0.3.1 fix). `speechRate` flows through
+`stream({voice, speed})` unchanged.
 
 ### Cloud AI service (`services/cloud.ts`, v0.3)
 
