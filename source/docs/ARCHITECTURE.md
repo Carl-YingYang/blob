@@ -68,6 +68,36 @@ a typed, allowlisted wall between them.
   transformers.js 3.8.1 and kokoro-js 1.2.1 share the same onnxruntime-web
   singleton, so one configuration covers both workers.
 
+### v0.5.1 hotfix — dictation clock + Kokoro wasm instance
+
+Two defects found on Windows were fixed:
+
+1. **Dictation crashed at startup** ("TypeError: this.deps.now is not a
+   function"): `DictationDeps.now` is optional and the production wiring does
+   not supply it, but the controller called `this.deps.now!()` in nine
+   places. The controller now has a safe internal clock
+   (`private now(): number { return this.deps.now?.() ?? Date.now() }`) used
+   everywhere; test injection still works. Mic startup failures surface a
+   friendly error and never leave the UI stuck in "Listening".
+2. **Kokoro never loaded** ("No available adapters." → "No available backend
+   found" → "Unable to determine content-length…"): kokoro-js re-exports its
+   OWN `env` proxy over the transformers copy that `KokoroTTS` actually uses;
+   the worker only configured the app's copy, so under Vite bundling Kokoro's
+   ONNX Runtime kept default wasm paths, fetched a missing asset (responses
+   without content-length) and died. Both workers now configure BOTH
+   instances through `workers/ortWasmConfig.ts` (same-origin `.wasm`/`.mjs`
+   URLs — the v0.3.1 fix is preserved), `electron.vite.config.ts` dedupes
+   `@huggingface/transformers`/`onnxruntime-*`/`kokoro-js` into ONE runtime
+   instance (verified: a single ORT inside the built tts.worker chunk), and
+   kokoro-js is excluded from esbuild pre-bundling so dev mode shares the
+   instance too. WebGPU is attempted only after `requestAdapter()` returns a
+   REAL adapter (`workers/gpuDetect.ts`) — the `navigator.gpu` presence check
+   was producing transformers' "No available adapters." noise. `TextToSpeech.
+   load()` now rejects with the ORIGINAL worker error, a failed load
+   terminates the worker so retry starts clean, and Settings shows the real
+   reason. Diagnostics use `[blob-stt]` / `[blob-tts]` prefixes (states and
+   errors only — never audio, transcripts, or keys).
+
 ### Live dictation pipeline (v0.5)
 
 Dictation is now LIVE: words appear while the user is still speaking.

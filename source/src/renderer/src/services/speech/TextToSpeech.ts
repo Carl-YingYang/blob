@@ -104,6 +104,8 @@ export class TextToSpeech {
   private files = new Map<string, TtsProgress>()
   private listeners: TtsEvents[] = []
   private loadWaiter: Promise<string[]> | null = null
+  /** Last FATAL worker/load error message — load() rejects with it verbatim. */
+  private lastLoadError: string | null = null
 
   private sessions = new Map<string, RendererSession>()
   private pendingRequests = new Map<string, PendingRequest>()
@@ -209,13 +211,27 @@ export class TextToSpeech {
     const worker = new Worker(new URL('../../workers/tts.worker.ts', import.meta.url), { type: 'module' })
     worker.onmessage = (e: MessageEvent) => this.handleMessage(e.data as TtsWorkerOutbound)
     worker.onerror = (err) => {
+      // v0.5.1: keep the REAL error for load() to reject with, and reset the
+      // worker so a retry starts from a clean instance.
+      this.lastLoadError = err.message || 'TTS worker crashed'
       this.state = 'error'
       this.loadWaiter = null
       this.cancelAll('worker-crashed')
-      this.emit('onState', 'error', err.message || 'TTS worker crashed')
+      this.terminateWorker()
+      this.emit('onState', 'error', this.lastLoadError)
     }
     this.worker = worker
     return worker
+  }
+
+  /** Tear down the worker so the next load attempt starts fresh. */
+  private terminateWorker(): void {
+    try {
+      this.worker?.terminate()
+    } catch {
+      /* already gone */
+    }
+    this.worker = null
   }
 
   private send(msg: TtsWorkerInbound): void {
@@ -259,9 +275,12 @@ export class TextToSpeech {
             this.emit('onState', 'error', msg.message)
           }
         } else {
+          // Fatal load error from the worker — keep the ORIGINAL message.
+          this.lastLoadError = msg.message ?? 'Unknown TTS load failure'
           this.state = 'error'
           this.loadWaiter = null
-          this.emit('onState', 'error', msg.message)
+          this.terminateWorker() // retry starts a clean worker
+          this.emit('onState', 'error', this.lastLoadError)
         }
         break
       }
@@ -317,10 +336,11 @@ export class TextToSpeech {
 
   // ------------------------------------------------------------------- load
 
-  /** Preload the model (user-initiated). Safe to call concurrently. */
+  /** Preload the model (user-initiated). Safe to call concurrently. Retry resets state. */
   async load(): Promise<string[]> {
     if (this.state === 'ready') return this.voices
     if (this.loadWaiter) return this.loadWaiter
+    this.lastLoadError = null // fresh attempt — a previous failure must not leak
     this.state = 'loading'
     this.emit('onState', 'loading')
     this.files.clear()
@@ -331,8 +351,11 @@ export class TextToSpeech {
           window.clearInterval(timer)
           resolve(this.voices)
         } else if (this.state === 'error') {
+          // v0.5.1: reject with the ORIGINAL worker error, not a generic one.
           window.clearInterval(timer)
-          reject(new Error('TTS failed to load'))
+          const message = this.lastLoadError ?? 'TTS failed to load'
+          this.loadWaiter = null
+          reject(new Error(message))
         }
       }, 150)
       // Safety timeout: never hang forever.
@@ -340,9 +363,11 @@ export class TextToSpeech {
         if (this.state === 'loading') {
           window.clearInterval(timer)
           this.state = 'error'
+          this.lastLoadError = 'TTS load timed out (the voice model download did not complete)'
           this.loadWaiter = null
-          this.emit('onState', 'error', 'TTS load timed out')
-          reject(new Error('TTS load timed out'))
+          this.terminateWorker()
+          this.emit('onState', 'error', this.lastLoadError)
+          reject(new Error(this.lastLoadError))
         }
       }, 300_000)
     })

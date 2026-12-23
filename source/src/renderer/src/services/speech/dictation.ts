@@ -126,6 +126,17 @@ export class DictationController {
     }
   }
 
+  /**
+   * Reliable internal clock (v0.5.1 regression fix): deps.now is OPTIONAL —
+   * the production wiring in hooks/chat.ts does not supply it, and calling
+   * `this.deps.now!()` crashed dictation startup with
+   * "TypeError: this.deps.now is not a function". Defaults to Date.now()
+   * while keeping injection for unit tests.
+   */
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
   get currentSessionId(): string | null {
     return this.sessionId
   }
@@ -138,14 +149,14 @@ export class DictationController {
   private emit(error?: string, opts?: { levelOnly?: boolean }): void {
     if (!this.sessionId) return
     // Throttle: level meter updates at most ~8/s; text/phase changes always emit.
-    if (opts?.levelOnly && this.deps.now!() - this.lastLevelEmitAt < 120) return
-    if (opts?.levelOnly) this.lastLevelEmitAt = this.deps.now!()
+    if (opts?.levelOnly && this.now() - this.lastLevelEmitAt < 120) return
+    if (opts?.levelOnly) this.lastLevelEmitAt = this.now()
     this.snapshot = {
       sessionId: this.sessionId,
       phase: this.phase,
       stable: this.state.stable,
       pending: this.state.pending,
-      durationMs: this.startedAt ? Math.max(0, this.deps.now!() - this.startedAt) : 0,
+      durationMs: this.startedAt ? Math.max(0, this.now() - this.startedAt) : 0,
       level: this.level,
       captureMode: this.captureMode,
       sentText: this.snapshot.sentText,
@@ -158,7 +169,7 @@ export class DictationController {
   async start(): Promise<void> {
     if (this.sessionId) return
     const doStart = this.deps.startRecording ?? startRecording
-    const sessionId = `dict-${this.deps.now!().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const sessionId = `dict-${this.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     this.sessionId = sessionId
     this.seq = 0
     this.state = EMPTY_TRANSCRIPT
@@ -210,7 +221,7 @@ export class DictationController {
     if (this.sessionId !== sessionId) return // cancelled while requesting
     this.recorder = recorder
     this.captureMode = recorder.mode
-    this.startedAt = this.deps.now!()
+    this.startedAt = this.now()
     this.setPhase('recording')
 
     // Warm the ASR model in the background — audio accumulates meanwhile.
@@ -235,7 +246,7 @@ export class DictationController {
 
   private trackSilence(rms: number): void {
     if (!this.deps.silenceDetection() || this.phase !== 'recording') return
-    const now = this.deps.now!()
+    const now = this.now()
     const recordedSec = (this.recorder?.length ?? 0) / (this.recorder?.sampleRate || 1)
     if (rms >= SILENCE_RMS) {
       this.silenceSince = 0
@@ -283,7 +294,7 @@ export class DictationController {
         if (this.sessionId === null || this.phase !== 'recording') return // stale/cancelled
         logEvent('stt-window', this.sessionId, performance.now() - t0)
         if (this.firstPartialAt === null && text.trim().length > 0) {
-          this.firstPartialAt = this.deps.now!()
+          this.firstPartialAt = this.now()
           logEvent('stt-first-partial', this.sessionId, this.firstPartialAt - this.startedAt)
         }
         const before = splitWordCount(this.state.stable)
@@ -334,7 +345,7 @@ export class DictationController {
       return
     }
     this.recorder = null
-    const finalizationStart = this.deps.now!()
+    const finalizationStart = this.now()
 
     if (result.samples.length === 0) {
       // Empty recording — never auto-send, never submit.
@@ -355,7 +366,7 @@ export class DictationController {
       const seq = this.seq++
       const finalText = await this.deps.stt.transcribeWindow(sessionId, seq, samples)
       if (this.sessionId !== sessionId) return // session replaced meanwhile
-      logEvent('stt-finalized', sessionId, this.deps.now!() - finalizationStart)
+      logEvent('stt-finalized', sessionId, this.now() - finalizationStart)
       const before = this.state
       this.state = finalizeTranscript(before, finalText)
       const text = transcriptText(this.state).trim()

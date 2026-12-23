@@ -157,6 +157,12 @@ that NEEDS HUMAN CHECK.
 
 ## v0.5 — Live dictation + audible speech (Windows checklist)
 
+> v0.5.1: dictation startup no longer crashes (clock default), Test Voice
+> shows the REAL load failure (e.g. a wasm backend problem) instead of a
+> generic message, and retrying after a failed load starts a fresh worker.
+> Console diagnostics use `[blob-stt]` / `[blob-tts]` prefixes (init, backend
+> choice, real WebGPU adapter availability, wasm paths, progress, errors).
+>
 > Dictation, auto-submit, Read Aloud and the TTS audio-unlock repair need a
 > real Windows machine with a microphone and speakers. These steps were NOT
 > executable in the build sandbox (no audio device, no HF CDN for model

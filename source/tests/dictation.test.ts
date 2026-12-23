@@ -127,6 +127,8 @@ function makeController(overrides?: {
   allowModelUse?: boolean
   sttReady?: boolean
   startRecordingError?: string
+  /** v0.5.1 regression: production wiring supplies NO clock — default must apply. */
+  omitClock?: boolean
 }) {
   const recorderFake = makeFakeRecorder()
   const sttFake = makeFakeStt(overrides?.sttReady ?? true)
@@ -136,28 +138,29 @@ function makeController(overrides?: {
   const reviews: Array<{ sessionId: string; text: string }> = []
   const errors: Array<{ sessionId: string; message: string }> = []
 
-  const controller = new DictationController(
-    {
-      stt: sttFake.stt,
-      allowModelUse: () => overrides?.allowModelUse ?? true,
-      language: () => 'auto',
-      autoSend: () => overrides?.autoSend ?? true,
-      silenceDetection: () => overrides?.silenceDetection ?? false,
-      tickMs: 10,
-      startRecording: async (events) => {
-        recorderFake.attach(events)
-        if (overrides?.startRecordingError) throw new Error(overrides.startRecordingError)
-        return recorderFake.recorder
-      },
-      now: clock.now
+  const deps = {
+    stt: sttFake.stt,
+    allowModelUse: () => overrides?.allowModelUse ?? true,
+    language: () => 'auto' as const,
+    autoSend: () => overrides?.autoSend ?? true,
+    silenceDetection: () => overrides?.silenceDetection ?? false,
+    tickMs: 10,
+    startRecording: async (events?: RecorderEvents) => {
+      recorderFake.attach(events)
+      if (overrides?.startRecordingError) throw new Error(overrides.startRecordingError)
+      return recorderFake.recorder
     },
-    {
-      onUpdate: (s) => snapshots.push(s),
-      onAutoSubmit: (sessionId, text) => autoSubmits.push({ sessionId, text }),
-      onManualReview: (sessionId, text) => reviews.push({ sessionId, text }),
-      onError: (sessionId, message) => errors.push({ sessionId, message })
-    }
-  )
+    // Omitted entirely for the no-clock regression test: the controller must
+    // fall back to Date.now() instead of crashing with
+    // "TypeError: this.deps.now is not a function".
+    ...(overrides?.omitClock ? {} : { now: clock.now })
+  }
+  const controller = new DictationController(deps, {
+    onUpdate: (s) => snapshots.push(s),
+    onAutoSubmit: (sessionId, text) => autoSubmits.push({ sessionId, text }),
+    onManualReview: (sessionId, text) => reviews.push({ sessionId, text }),
+    onError: (sessionId, message) => errors.push({ sessionId, message })
+  })
   return { controller, recorderFake, sttFake, clock, snapshots, autoSubmits, reviews, errors }
 }
 
@@ -378,5 +381,61 @@ describe('DictationController — silence detection (optional, hysteresis)', () 
     await settle()
     expect(t.sttFake.calls.length).toBe(0) // no finalization triggered
     expect(t.controller.currentSessionId).not.toBeNull()
+  })
+})
+
+describe('DictationController — clock injection (v0.5.1 regressions)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('window', {
+      setInterval: (fn: () => void, ms: number) => setInterval(fn, ms),
+      clearInterval: (id: number) => clearInterval(id),
+      setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+      clearTimeout: (id: number) => clearTimeout(id)
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('starts, records and finalizes WITHOUT an injected clock (no TypeError)', async () => {
+    // Production wiring (hooks/chat.ts getDictation) supplies no `now` —
+    // the old `this.deps.now!()` crashed startup with
+    // "TypeError: this.deps.now is not a function" at dictation.ts:161.
+    const t = makeController({ omitClock: true })
+    await expect(t.controller.start()).resolves.toBeUndefined() // must not throw
+    expect(t.controller.currentSessionId).toMatch(/^dict-/)
+    expect(t.snapshots.at(-1)?.phase).toBe('recording')
+    t.recorderFake.push(0.9)
+    const stopping = t.controller.stop('manual')
+    await settle()
+    expect(t.sttFake.calls.length).toBe(1)
+    t.sttFake.resolveNext('no clock needed')
+    await stopping
+    await settle()
+    expect(t.autoSubmits).toHaveLength(1)
+    expect(t.autoSubmits[0].text).toBe('no clock needed')
+    // durationMs path also uses the default clock without throwing.
+    expect(t.snapshots.every((s) => s.durationMs >= 0)).toBe(true)
+  })
+
+  it('uses the INJECTED clock for durations, silence detection and finalization', async () => {
+    const t = makeController({ silenceDetection: true })
+    await t.controller.start()
+    const t0 = t.clock.now()
+    t.recorderFake.push(1.2, 0.5)
+    t.recorderFake.emitLevel(0.5) // speech begins
+    t.clock.advance(1500)
+    // Emit AFTER advancing: the emitted snapshot must carry the advanced
+    // duration — proving the INJECTED clock (not Date.now) drives durations.
+    t.recorderFake.emitLevel(0.5)
+    const snapDuring = t.snapshots.at(-1)
+    expect(snapDuring?.durationMs).toBe(t.clock.now() - t0)
+    t.clock.advance(2200)
+    t.recorderFake.emitLevel(0.001) // silence begins (clock read through deps.now)
+    t.clock.advance(2000) // hysteresis elapses
+    t.recorderFake.emitLevel(0.001) // sustained silence → auto-finalize
+    await settle()
+    expect(t.sttFake.calls.length).toBeGreaterThanOrEqual(1)
+    t.sttFake.resolveNext('injected clock ok')
+    await settle()
+    expect(t.autoSubmits).toHaveLength(1)
   })
 })

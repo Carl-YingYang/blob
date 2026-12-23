@@ -15,19 +15,31 @@
  * cannot be aborted, but its result is discarded and never reaches the
  * renderer (sessions are keyed by requestId, renderer drops stale ids).
  */
-import { KokoroTTS } from 'kokoro-js'
+import { KokoroTTS, env as kokoroEnv } from 'kokoro-js'
 import { env } from '@huggingface/transformers'
 import { SPEECH_MODELS } from '@shared/constants'
 import { ORT_WASM_PATHS } from './ortWasmUrls'
+import { applyOrtWasmPaths } from './ortWasmConfig'
+import { detectWebGpuAdapter } from './gpuDetect'
 import type { TtsDevice, TtsWorkerInbound, TtsWorkerOutbound } from './ttsProtocol'
 import { extractSentences, normalizeForSpeech } from '../services/speech/normalizeSpeech'
 
-// Serve the ONNX runtime wasm files from our own origin (works offline).
-// Object form = absolute URLs for BOTH the .wasm binary and the dynamically
-// imported .mjs loader — see ortWasmUrls.ts (v0.3.1 fix, keep intact).
-if (env.backends.onnx.wasm) {
-  env.backends.onnx.wasm.wasmPaths = { wasm: ORT_WASM_PATHS.wasm, mjs: ORT_WASM_PATHS.mjs }
+/** Diagnostics prefix — magnitudes and errors only, never audio or text. */
+const logTts = (...parts: unknown[]): void => {
+  console.log('[blob-tts]', ...parts)
 }
+
+// v0.5.1 ROOT-CAUSE FIX: kokoro-js re-exports its OWN `env` (a proxy over
+// the transformers copy that KokoroTTS actually uses). The old code only
+// configured the app's copy — under Vite pre-bundling/bundling those can be
+// two separate instances, so Kokoro's ORT kept its DEFAULT wasm paths,
+// fetched a missing asset ("Unable to determine content-length...") and died
+// with "No available backend found". Configure BOTH instances: the one
+// KokoroTTS uses via kokoro-js' re-export, and the app's copy (same module
+// in the common hoisted case; also the one STT uses).
+applyOrtWasmPaths(kokoroEnv as unknown as Parameters<typeof applyOrtWasmPaths>[0])
+applyOrtWasmPaths(env as unknown as Parameters<typeof applyOrtWasmPaths>[0])
+logTts('worker init — wasm paths:', ORT_WASM_PATHS.wasm.split('/').pop(), '+', ORT_WASM_PATHS.mjs.split('/').pop())
 
 function post(msg: TtsWorkerOutbound, transfer?: Transferable[]): void {
   if (transfer && transfer.length > 0) self.postMessage(msg, transfer)
@@ -62,33 +74,46 @@ function progressListener(msg: { status?: string; file?: string; loaded?: number
 }
 
 /**
- * WebGPU is only used when the runtime actually provides a GPU adapter AND
- * the model/session builds with it — otherwise we fall back to WASM (which is
- * always available via the bundled runtime assets). Safe per docs/ARCHITECTURE.
+ * WebGPU is only used when the runtime ACTUALLY provides a GPU adapter
+ * (v0.5.1: we request one instead of trusting `navigator.gpu` to exist —
+ * that presence check caused transformers' "No available adapters." noise
+ * on Windows). WASM stays the dependable fallback either way.
  */
-function preferWebGpu(): boolean {
-  try {
-    return typeof navigator !== 'undefined' && 'gpu' in navigator
-  } catch {
-    return false
-  }
+async function preferWebGpu(): Promise<boolean> {
+  const hasAdapter = await detectWebGpuAdapter()
+  if (!hasAdapter) logTts('webgpu: no usable adapter — going straight to wasm')
+  return hasAdapter
 }
 
 async function loadModel(): Promise<void> {
   const opts = { dtype: SPEECH_MODELS.kokoro.dtype, progress_callback: progressListener } as const
-  if (preferWebGpu()) {
+  if (await preferWebGpu()) {
+    logTts('webgpu adapter available — attempting Kokoro with device=webgpu')
     try {
       tts = await KokoroTTS.from_pretrained(SPEECH_MODELS.kokoro.id, { ...opts, device: 'webgpu' })
       device = 'webgpu'
+      logTts('kokoro ready on webgpu')
     } catch (err) {
       // WebGPU unusable with this runtime/model — fall back, never fail the load.
-      console.warn('[tts.worker] webgpu load failed, using wasm:', err instanceof Error ? err.message : err)
+      logTts('webgpu load failed — falling back to wasm:', err instanceof Error ? err.message : err)
       tts = null
     }
   }
   if (!tts) {
-    tts = await KokoroTTS.from_pretrained(SPEECH_MODELS.kokoro.id, { ...opts, device: 'wasm' })
-    device = 'wasm'
+    try {
+      tts = await KokoroTTS.from_pretrained(SPEECH_MODELS.kokoro.id, { ...opts, device: 'wasm' })
+      device = 'wasm'
+      logTts('kokoro ready on wasm')
+    } catch (err) {
+      // Propagate the REAL failure — the old generic message hid the cause.
+      const reason = err instanceof Error ? err.message : String(err)
+      logTts('kokoro wasm load FAILED:', reason)
+      post({
+        type: 'error',
+        message: `Kokoro could not initialize (wasm backend): ${reason}`
+      })
+      return
+    }
   }
   post({ type: 'ready', voices: Object.keys(tts.voices), device })
 }
