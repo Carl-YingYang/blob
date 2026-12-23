@@ -20,7 +20,7 @@ describe('SettingsStore', () => {
     expect(store.get().hotkey).toBe(DEFAULT_SETTINGS.hotkey)
     expect(store.get().shareContext).toBe(false)
     expect(store.get().rememberConversations).toBe(false)
-    expect(store.get().autoSendTranscript).toBe(false)
+    expect(store.get().autoSendTranscript).toBe(true) // v0.5: auto-send is the default
     expect(store.get().ttsEnabled).toBe(false)
   })
 

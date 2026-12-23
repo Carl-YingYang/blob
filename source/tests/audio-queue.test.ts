@@ -52,7 +52,9 @@ function makeFakeContext(): { ctx: QueueAudioContext; sources: FakeSource[]; now
 }
 
 function chunk(requestId: string, seq: number, seconds: number, rate = 24000) {
-  return { requestId, seq, samples: new Float32Array(Math.round(seconds * rate)), sampleRate: rate }
+  // Audible PCM (constant 0.5) — v0.5 validates chunks and rejects silence.
+  const samples = new Float32Array(Math.round(seconds * rate)).fill(0.5)
+  return { requestId, seq, samples, sampleRate: rate }
 }
 
 describe('AudioQueue — sequential gapless playback', () => {

@@ -8,12 +8,14 @@ import { TranscriptReviewInline } from '../components/Chat/TranscriptReview'
 import { useChat, getStt, getTts } from '../hooks/chat'
 import { useFace } from '../hooks/face'
 import { BlobFace } from '../components/BlobFace/BlobFace'
+import { describeProviderStatus } from '@shared/providerStatus'
 
 /**
- * Main conversation screen (v0.4 clean redesign).
- * Dark, minimal, focused: the Blob companion up top with one honest status
- * line, the progressively-streamed response as the hero content, one composer.
- * No cluttered cards; thinking (text) and speaking (audio) are independent.
+ * Main conversation screen (v0.5).
+ * Dark, minimal, focused: the Blob companion with an HONEST status line for
+ * the active provider, the streamed response as hero content, live dictation
+ * in the composer, and per-message Read Aloud. Thinking (text) and speaking
+ * (audio) remain independent signals.
  */
 export default function ChatScreen(): React.JSX.Element {
   const [, render] = useState(0)
@@ -32,6 +34,23 @@ export default function ChatScreen(): React.JSX.Element {
     }
   }, [])
 
+  // Cloud credential statuses for an honest provider readiness line.
+  useEffect(() => {
+    const refresh = (): void => {
+      const s = store.get().settings
+      if (s?.backend === 'cloud') {
+        void window.blob.cloudCredentialStatus(s.cloudProvider).then((creds) => {
+          store.set({ cloudCredentials: creds })
+        })
+      }
+    }
+    refresh()
+    const unsub = store.subscribe(() => {
+      if (store.get().settings?.backend === 'cloud' && store.get().cloudCredentials === null) refresh()
+    })
+    return unsub
+  }, [])
+
   const messages: ChatMessage[] = store.get().messages
   const busy = store.get().activeRequestId !== null
   const micPhase = store.get().micPhase
@@ -42,11 +61,21 @@ export default function ChatScreen(): React.JSX.Element {
   const paused = store.get().paused
   const speechGenerating = store.get().speechGenerating
   const speechPlaying = store.get().speechPlaying
+  const speechPaused = store.get().speechPaused
+  const speakingMessageId = store.get().speakingMessageId
+  const dictation = store.get().dictation
   const hasError = store.get().error !== null || store.get().micError !== null
+
+  // Provider-aware readiness (fixes the misleading "no brain yet" while on cloud AI).
+  const provider = describeProviderStatus({
+    settings,
+    llm,
+    cloudCredentials: store.get().cloudCredentials
+  })
 
   type StatusKey = 'idle' | 'thinking' | 'voice' | 'speaking' | 'listening' | 'paused' | 'offline' | 'error'
   let statusKey: StatusKey = 'idle'
-  let statusLabel = 'Idle — say hi to your buddy.'
+  let statusLabel = provider.label
   if (paused) {
     statusKey = 'paused'
     statusLabel = 'Paused. Open the tray menu to resume.'
@@ -58,10 +87,10 @@ export default function ChatScreen(): React.JSX.Element {
     statusLabel = 'Listening…'
   } else if (micPhase === 'transcribing') {
     statusKey = 'listening'
-    statusLabel = 'Transcribing…'
-  } else if (llm && !llm.fileExists) {
-    statusKey = 'offline'
-    statusLabel = 'Blob has no brain yet — open Setup & Health.'
+    statusLabel = 'Finalizing transcript…'
+  } else if (dictation?.phase === 'sending') {
+    statusKey = 'listening'
+    statusLabel = 'Sending dictated message…'
   } else if (speechPlaying) {
     statusKey = 'speaking'
     statusLabel = 'Speaking…'
@@ -80,7 +109,7 @@ export default function ChatScreen(): React.JSX.Element {
       {/* 1. Companion area */}
       <div className="cc-companion">
         <BlobFace state={face} size={86} />
-        <div className={`cc-status cc-${statusKey}`}>
+        <div className={`cc-status cc-${statusKey}`} title={provider.detail}>
           <span className="cc-status-dot" aria-hidden />
           <span>{statusLabel}</span>
           {speechPlaying && (
@@ -95,7 +124,16 @@ export default function ChatScreen(): React.JSX.Element {
 
       {/* 2. Response area — the streamed reply is the hero content */}
       <div className="cc-response">
-        <ChatList messages={messages} statusLabel={messages.length === 0 ? statusLabel : undefined} />
+        <ChatList
+          messages={messages}
+          statusLabel={messages.length === 0 ? statusLabel : undefined}
+          speakingMessageId={speakingMessageId}
+          speechPaused={speechPaused}
+          onReadAloud={(id) => void chat.readAloud(id)}
+          onPauseSpeech={() => void chat.pauseSpeech()}
+          onResumeSpeech={() => void chat.resumeSpeech()}
+          onStopSpeech={chat.stopSpeech}
+        />
         {micPhase === 'transcript-ready' && transcript !== null && (
           <TranscriptReviewInline
             text={transcript}
@@ -116,15 +154,18 @@ export default function ChatScreen(): React.JSX.Element {
         )}
       </div>
 
-      {/* 3. Composer */}
+      {/* 3. Composer — mic Stop ≠ chat Stop (v0.5 fix) */}
       <Composer
         settings={settings}
         micPhase={micPhase}
         busy={busy || speechPlaying}
         context={context}
+        dictation={dictation}
         onSend={(t) => void chat.send(t)}
-        onStop={chat.stop}
-        onMic={() => void chat.toggleMic()}
+        onChatStop={chat.stop}
+        onMicStart={() => void chat.startDictation()}
+        onMicStop={chat.finishRecording}
+        onMicCancel={chat.cancelRecording}
         onRemoveContext={() => void window.blob.clearContext()}
       />
 

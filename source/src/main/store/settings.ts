@@ -17,8 +17,11 @@ export const DEFAULT_SETTINGS: Settings = {
   rememberConversations: false,
   voiceEnabled: false,
   ttsEnabled: false,
-  autoSendTranscript: false, // transcript review enabled by default
+  // v0.5: dictation auto-sends after explicit finalization by default
+  // (safety conditions still apply: never empty/cancelled/failed audio).
+  autoSendTranscript: true,
   sttLanguage: 'auto',
+  silenceDetection: false, // optional energy-based endpointing; explicit Stop always exists
   ttsVoice: null,
   speechRate: 1,
   whisperDownloaded: false,
@@ -69,6 +72,7 @@ export function sanitizeSettings(raw: unknown): Settings {
   if (typeof src.ttsEnabled === 'boolean') out.ttsEnabled = src.ttsEnabled
   if (typeof src.autoSendTranscript === 'boolean') out.autoSendTranscript = src.autoSendTranscript
   if (isSttLanguage(src.sttLanguage)) out.sttLanguage = src.sttLanguage
+  if (typeof src.silenceDetection === 'boolean') out.silenceDetection = src.silenceDetection
   if (typeof src.ttsVoice === 'string' && src.ttsVoice.length <= 64) out.ttsVoice = src.ttsVoice
   if (typeof src.speechRate === 'number' && src.speechRate >= 0.5 && src.speechRate <= 2) {
     out.speechRate = src.speechRate

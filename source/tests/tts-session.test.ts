@@ -1,9 +1,11 @@
 /**
- * Streaming TTS session tests (v0.4) — TextToSpeech service driven by a fake
- * worker. Covers: live text feeding, audio before the response finishes,
- * ordered chunks, final flush, backpressure, cancellation, stale results,
- * session errors, empty responses, the speech-speed pass-through and race-safe
- * feeding. Mocked worker/audio — real hardware playback is NOT claimed here.
+ * Streaming TTS session tests (v0.4 + v0.5) — TextToSpeech service driven by
+ * a fake worker. Covers: live text feeding, audio before the response
+ * finishes, ordered chunks, final flush, backpressure, cancellation, stale
+ * results, session errors, empty responses, speech-speed pass-through,
+ * race-safe feeding, finish-before-start, single-flight startup, Read Aloud
+ * replay, pause/resume, silent/invalid PCM diagnostics and held chunks.
+ * Mocked worker/audio — real hardware playback is NOT claimed here.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { TextToSpeech } from '../src/renderer/src/services/speech/TextToSpeech'
@@ -53,6 +55,8 @@ function makeFakeAudio(): { ctx: QueueAudioContext; sources: Array<ScheduledSour
     },
     state: 'running',
     resume: async () => undefined,
+    suspend: async () => undefined,
+    close: async () => undefined,
     createBuffer: (_c: number, length: number, sampleRate: number) => ({
       duration: length / sampleRate,
       copyToChannel: vi.fn()
@@ -77,7 +81,9 @@ function makeFakeAudio(): { ctx: QueueAudioContext; sources: Array<ScheduledSour
   return { ctx, sources }
 }
 
-const pcm = (seconds: number, rate = 24000): Float32Array => new Float32Array(Math.round(seconds * rate))
+const pcm = (seconds: number, rate = 24000): Float32Array =>
+  // Audible PCM (constant 0.5) — v0.5 validates chunks and diagnoses silence.
+  new Float32Array(Math.round(seconds * rate)).fill(0.5)
 
 function readyMsg(): { data: TtsWorkerOutbound } {
   return { data: { type: 'ready', voices: ['af_heart'], device: 'wasm' } }
@@ -89,8 +95,31 @@ function chunkMsg(requestId: string, seq: number, seconds: number): { data: TtsW
   }
 }
 
-describe('TextToSpeech streaming sessions', () => {
-  let worker: FakeWorker
+let worker: FakeWorker
+
+function makeEngine(): TextToSpeech {
+  const audio = makeFakeAudio()
+  return new TextToSpeech(() => audio.ctx)
+}
+
+function makeEngineWithAudio(): { engine: TextToSpeech; audio: ReturnType<typeof makeFakeAudio> } {
+  const audio = makeFakeAudio()
+  return { engine: new TextToSpeech(() => audio.ctx), audio }
+}
+
+/** Deliver 'ready' and let the load poller resolve. */
+function flushLoad(): void {
+  worker.onmessage?.(readyMsg())
+  vi.advanceTimersByTime(200)
+}
+
+async function startSession(engine: TextToSpeech, id = 'r1', voice = 'af_heart', speed = 1): Promise<void> {
+  const p = engine.startStream(id, voice, speed)
+  flushLoad()
+  await p
+}
+
+describe('TextToSpeech streaming sessions (v0.4 behavior preserved)', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     worker = installFakeWorker()
@@ -99,23 +128,6 @@ describe('TextToSpeech streaming sessions', () => {
     vi.unstubAllGlobals()
     vi.useRealTimers()
   })
-
-  function makeEngine(): TextToSpeech {
-    const audio = makeFakeAudio()
-    return new TextToSpeech(() => audio.ctx)
-  }
-
-  /** Deliver 'ready' and let the load poller resolve. */
-  function flushLoad(): void {
-    worker.onmessage?.(readyMsg())
-    vi.advanceTimersByTime(200)
-  }
-
-  async function startSession(engine: TextToSpeech, id = 'r1', voice = 'af_heart', speed = 1): Promise<void> {
-    const p = engine.startStream(id, voice, speed)
-    flushLoad()
-    await p
-  }
 
   it('feeds text to the worker while generation is running (non-blocking)', async () => {
     const engine = makeEngine()
@@ -128,8 +140,7 @@ describe('TextToSpeech streaming sessions', () => {
   })
 
   it('buffers text when the audio queue is full (bounded backpressure, no drops)', async () => {
-    const audio = makeFakeAudio()
-    const engine = new TextToSpeech(() => audio.ctx)
+    const { engine, audio } = makeEngineWithAudio()
     await startSession(engine)
     for (let i = 0; i < 6; i++) engine.pushText('r1', `Sentence number ${i}. `)
     const before = worker.sent.filter((m) => (m as { type: string }).type === 'push-text').length
@@ -185,8 +196,7 @@ describe('TextToSpeech streaming sessions', () => {
   })
 
   it('completes the session only after all queued audio has played', async () => {
-    const audio = makeFakeAudio()
-    const engine = new TextToSpeech(() => audio.ctx)
+    const { engine, audio } = makeEngineWithAudio()
     const perf = vi.fn()
     engine.configure({ onPerf: perf })
     await startSession(engine)
@@ -256,5 +266,154 @@ describe('TextToSpeech streaming sessions', () => {
     engine.pushText('r1', '') // triggers the pump
     const pushes = worker.sent.filter((m) => (m as { type: string }).type === 'push-text')
     expect((pushes[0] as { text: string }).text).toBe('Early chunk. ')
+  })
+})
+
+describe('TextToSpeech v0.5 — races, Read Aloud, audio issues', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    worker = installFakeWorker()
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('finish-before-start is preserved: buffered text + finish flush in order', async () => {
+    const engine = makeEngine()
+    const p = engine.startStream('r1', 'af_heart', 1) // load in flight
+    engine.pushText('r1', 'A') // arrives BEFORE startup
+    engine.pushText('r1', ' B.')
+    engine.finishStream('r1') // arrives BEFORE startup
+    flushLoad()
+    await p
+    const pushes = worker.sent.filter((m) => (m as { type: string }).type === 'push-text') as Array<{ text: string }>
+    expect(pushes).toHaveLength(1)
+    expect(pushes[0].text).toBe('A B.')
+    expect(worker.sent.some((m) => (m as { type: string }).type === 'finish-stream')).toBe(true)
+    // Order: text before finish.
+    const pushIdx = worker.sent.findIndex((m) => (m as { type: string }).type === 'push-text')
+    const finishIdx = worker.sent.findIndex((m) => (m as { type: string }).type === 'finish-stream')
+    expect(pushIdx).toBeLessThan(finishIdx)
+  })
+
+  it('single-flight startup: concurrent startStream calls share one initialization', async () => {
+    const engine = makeEngine()
+    const a = engine.startStream('r1', 'af_heart', 1)
+    const b = engine.startStream('r1', 'af_heart', 1) // same request, concurrent
+    flushLoad()
+    await Promise.all([a, b])
+    const starts = worker.sent.filter((m) => (m as { type: string }).type === 'start-stream')
+    expect(starts).toHaveLength(1)
+    expect(engine.isStreaming('r1')).toBe(true)
+  })
+
+  it('Read Aloud replays from the beginning and replaces the current speech', async () => {
+    const { engine, audio } = makeEngineWithAudio()
+    await startSession(engine)
+    engine.pushText('r1', 'One. ')
+    worker.onmessage?.(chunkMsg('r1', 0, 1))
+    // Replay the same message via Read Aloud:
+    const replay = engine.readAloud('r1', 'Hello there. ', 'af_heart', 1)
+    flushLoad()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(worker.sent.some((m) => (m as { type: string }).type === 'cancel-stream')).toBe(true)
+    const starts = worker.sent.filter((m) => (m as { type: string }).type === 'start-stream')
+    expect(starts.length).toBe(2) // original + replay
+    const pushes = worker.sent.filter((m) => (m as { type: string }).type === 'push-text') as Array<{ text: string }>
+    expect(pushes.at(-1)?.text).toBe('Hello there. ')
+    // Drive the replay session to completion so sessionDone resolves.
+    worker.onmessage?.(chunkMsg('r1', 5, 1))
+    worker.onmessage?.({ data: { type: 'stream-finished', requestId: 'r1', chunks: 1 } })
+    audio.sources.at(-1)!.fireEnded()
+    await replay
+    expect(engine.speakingMessageId).toBeNull()
+  })
+
+  it('pause/resume suspend the shared context and emit state changes', async () => {
+    const engine = makeEngine()
+    const pausedEvents: boolean[] = []
+    engine.configure({ onPausedChange: (p) => pausedEvents.push(p) })
+    await startSession(engine)
+    engine.pushText('r1', 'Hello. ')
+    worker.onmessage?.(chunkMsg('r1', 0, 2))
+    expect(await engine.pausePlayback()).toBe(true)
+    expect(engine.isPaused()).toBe(true)
+    expect(await engine.resumePlayback()).toBe(true)
+    expect(engine.isPaused()).toBe(false)
+    expect(pausedEvents).toEqual([true, false])
+  })
+
+  it('silent PCM is diagnosed once, never scheduled, and never shows "playing"', async () => {
+    const { engine, audio } = makeEngineWithAudio()
+    const issues: string[] = []
+    const signals: Array<[boolean, boolean]> = []
+    engine.configure({
+      onAudioIssue: (_id, reason) => issues.push(reason),
+      onSpeechSignals: (g, p) => signals.push([g, p])
+    })
+    await startSession(engine)
+    engine.pushText('r1', 'Hello. ')
+    // All-zero PCM from the worker:
+    worker.onmessage?.({
+      data: { type: 'audio-chunk', requestId: 'r1', seq: 0, samples: new Float32Array(24000), sampleRate: 24000, genMs: 10 }
+    })
+    expect(issues.filter((r) => r === 'pcm-silent')).toHaveLength(1)
+    expect(audio.sources).toHaveLength(0) // never scheduled
+    expect(signals.some(([, playing]) => playing)).toBe(false) // no fake "Speaking"
+    worker.onmessage?.({ data: { type: 'stream-finished', requestId: 'r1', chunks: 1 } })
+    // Bookkeeping stays consistent → the session completes.
+    await expect(engine.sessionDone('r1')).resolves.toBeUndefined()
+    expect(engine.isStreaming('r1')).toBe(false)
+  })
+
+  it('NaN PCM is rejected with a diagnostic (never scheduled, never dropped silently)', async () => {
+    const { engine, audio } = makeEngineWithAudio()
+    const issues: string[] = []
+    engine.configure({ onAudioIssue: (_id, reason) => issues.push(reason) })
+    await startSession(engine)
+    const bad = new Float32Array(24000).fill(0.5)
+    bad[10] = Number.NaN
+    worker.onmessage?.({
+      data: { type: 'audio-chunk', requestId: 'r1', seq: 0, samples: bad, sampleRate: 24000, genMs: 10 }
+    })
+    expect(issues).toContain('pcm-invalid')
+    expect(audio.sources).toHaveLength(0)
+    engine.stopPlayback()
+  })
+
+  it('chunks arriving before the audio context is usable are HELD, not dropped', async () => {
+    let usable = false
+    const good = makeFakeAudio()
+    const engine = new TextToSpeech(() => (usable ? good.ctx : null))
+    const issues: string[] = []
+    engine.configure({ onAudioIssue: (_id, reason) => issues.push(reason) })
+    await startSession(engine)
+    engine.pushText('r1', 'Hello. ')
+    worker.onmessage?.(chunkMsg('r1', 0, 1))
+    expect(issues).toContain('context-unavailable')
+    expect(good.sources).toHaveLength(0) // nothing scheduled yet
+    expect(engine.diagnostics().audio.pendingChunks).toBe(1)
+    // The device unlocks → held chunk is flushed and scheduled.
+    usable = true
+    worker.onmessage?.(chunkMsg('r1', 1, 1))
+    expect(good.sources.length).toBeGreaterThanOrEqual(2)
+    expect(engine.diagnostics().audio.pendingChunks).toBe(0)
+    engine.stopPlayback()
+  })
+
+  it('activeMessageId tracks the spoken message and resets after completion', async () => {
+    const { engine, audio } = makeEngineWithAudio()
+    const active: Array<string | null> = []
+    engine.configure({ onActiveMessage: (id) => active.push(id) })
+    await startSession(engine, 'm1')
+    expect(engine.speakingMessageId).toBe('m1')
+    engine.pushText('m1', 'Hi. ')
+    worker.onmessage?.(chunkMsg('m1', 0, 1))
+    worker.onmessage?.({ data: { type: 'stream-finished', requestId: 'm1', chunks: 1 } })
+    audio.sources[0].fireEnded()
+    await engine.sessionDone('m1')
+    expect(active.at(-1)).toBeNull()
+    expect(engine.speakingMessageId).toBeNull()
   })
 })

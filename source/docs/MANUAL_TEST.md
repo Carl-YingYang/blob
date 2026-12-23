@@ -1,4 +1,4 @@
-# Blob — Manual Testing Checklist (v0.4)
+# Blob — Manual Testing Checklist (v0.5)
 
 Do the tests in order on a real Windows machine (8 GB RAM is the acceptance
 target). Write down what happened. "Verified in CI" means it was already proven
@@ -155,6 +155,94 @@ that NEEDS HUMAN CHECK.
   into a ~2.4 s text stream, 5/5 chunks sequential, avg gap 0 ms. Real-hardware RTF must be
   measured on the target machine (Test D).
 
+## v0.5 — Live dictation + audible speech (Windows checklist)
+
+> Dictation, auto-submit, Read Aloud and the TTS audio-unlock repair need a
+> real Windows machine with a microphone and speakers. These steps were NOT
+> executable in the build sandbox (no audio device, no HF CDN for model
+> downloads). Enable `localStorage.setItem('blobDebugPerf','1')` first.
+
+### Test A — Microphone basic function
+1. Enable "Enable microphone input" in Settings → Voice.
+2. Click the mic once → recording indicator + elapsed time appear.
+3. Click again → recording stops, transcript finalizes, no recording remains.
+- Result: ________________________________________
+
+### Test B — Live dictation
+1. Click mic. Say: "Hello Blob, how are you today?"
+2. Words appear WHILE speaking (unstable tail in italic, confirmed words plain).
+3. Pause briefly, continue — no duplicated phrases, no missing words.
+4. Stop → final coherent transcript.
+- Result: ________________________________________
+
+### Test C — Automatic submission
+1. Keep "Automatically send dictated messages" ON (default).
+2. Dictate one sentence → Stop.
+3. The message submits EXACTLY ONCE and appears as one user message.
+- Result: ________________________________________
+
+### Test D — Manual transcript mode
+1. Turn auto-send OFF. Dictate → Stop.
+2. Edit the transcript in the composer → Send.
+3. The EDITED text is submitted.
+- Result: ________________________________________
+
+### Test E — Cancellation
+1. Start dictation, speak, press ✕ (Cancel).
+2. Nothing is sent; mic is released; restarting shows no old transcript.
+3. Stop mid-AI-response with the Stop button — the mic is unaffected.
+4. Mic Stop never triggers the chat stop (regression).
+- Result: ________________________________________
+
+### Test F — Language accuracy
+Test English / Filipino / Taglish / technical words / names / numbers with the
+phrases in docs (Whisper base q8 — Filipino accuracy is limited; document
+actual mistakes and latency for auto / en / tl settings).
+- Result: ________________________________________
+
+### Test G — Test Voice diagnostics
+1. Settings → Voice → Kokoro Ready → Test Voice.
+2. You must HEAR the sentence. The status line reports each stage
+   (loading → unlocked → speaking → played) and the AudioContext state.
+3. Try speeds 0.8 / 1.0 / 1.25.
+- Result: ________________________________________
+
+### Test H — Automatic TTS
+1. Enable "Speak replies aloud". Send a typed question.
+2. Audio begins BEFORE text generation finishes; face reacts to real audio.
+3. Console `[blob-perf]`: firstChunkMs/firstPlayMs/rtf.
+- Result: ________________________________________
+
+### Test I — Long response
+Longer explanation: text continues while speech plays; all sentences spoken;
+no duplicates; no missing final sentence; no long gaps (`avgGapMs`/`maxGapMs`).
+- Result: ________________________________________
+
+### Test J — Read Aloud
+1. After a response completes → "Read aloud" → it is spoken.
+2. Pause → Resume → Replay → Stop all work.
+3. Read Aloud a DIFFERENT message → replaces current speech correctly.
+4. Works with automatic speech disabled.
+- Result: ________________________________________
+
+### Test K — Memory and repeated usage
+5+ messages, multiple dictations, repeated Read Aloud: RAM roughly flat,
+no duplicate workers, no stuck recording; pause/resume Blob from tray.
+- Result: ________________________________________
+
+### Test L — Regression
+Groq chat ✓ · local AI ✓ · Whisper loads ✓ · Kokoro loads ✓ · ONNX WASM assets
+intact ✓ · production build assets ✓ · settings persist ✓ · tray/notch ✓ ·
+privacy ✓.
+- Result: ________________________________________
+
+## Performance instrumentation (v0.5 additions)
+
+With `blobDebugPerf=1` the logs add: `llm-first-token`, `stt-first-partial`
+(session start → first visible words), `stt-window` (per-window ASR time),
+`stt-finalized` (final pass latency), `dictation-auto-submit`; TTS logs keep
+firstSentence/firstChunk/firstPlay, RTF, chunk gaps, total playback, plus the
+AudioContext unlock result (via Test Voice diagnostics).
 ## Known-good from CI (do not need re-testing, but note anomalies)
 - Embedded engine loads Qwen3 GGUF and streams replies (proven on Linux CI in dev mode AND inside the packaged app with asar-unpacked binaries).
 - Downloader resume/checksum/cancel/disk-check (unit-tested against a stub server).

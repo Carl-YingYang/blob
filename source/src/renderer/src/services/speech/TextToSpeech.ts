@@ -1,16 +1,28 @@
 /**
- * Text-to-speech service (v0.4 streaming architecture).
+ * Text-to-speech service (v0.5).
  *
  * Owns: the TTS worker lifecycle (ONE Kokoro instance per window), streaming
  * speech sessions, bounded text feeding (backpressure), the playback queue
  * (gapless WebAudio scheduling), speech state signals, error handling and
- * cleanup. A session = one assistant response: text is fed as it arrives and
- * audio starts playing as soon as the first chunk is ready — the old
- * "generate the whole WAV, then play" flow is gone.
+ * cleanup.
+ *
+ * v0.5 hardening:
+ * - Request lifecycle records: text and finish requests that arrive BEFORE
+ *   the session exists (model loading, RAM gate) are stored per request and
+ *   consumed at startup — a finish event can never be lost, no chunk is
+ *   dropped or duplicated.
+ * - Single-flight startup: concurrent startStream calls for the same request
+ *   share one initialization promise; a newer request supersedes the older.
+ * - Audio-unlock passthrough: prepareAudioFromGesture() is called from user
+ *   gestures BEFORE responses begin (Chromium autoplay policy).
+ * - AudioQueue errors surface as session errors; silent/invalid PCM is
+ *   diagnosed. "Speaking" only ever reflects actual scheduled playback.
+ * - Manual Read Aloud: readAloud(messageId, …) replaces the current speech,
+ *   with real pause/resume (AudioContext suspend) and per-message state.
  */
 import type { TtsDevice, TtsWorkerInbound, TtsWorkerOutbound } from '../../workers/ttsProtocol'
 import { AudioQueue } from './AudioQueue'
-import type { QueueAudioContext } from './AudioQueue'
+import type { QueueAudioContext, AudioQueueErrorReason } from './AudioQueue'
 import { logPerf } from './perfDebug'
 import type { SpeechPerfSummary } from './perfDebug'
 
@@ -28,11 +40,16 @@ export interface TtsEvents {
   onProgress?: (overallPercent: number) => void
   /** Legacy single play/stop signal (kept for existing screens). */
   onSpeakingChange?: (speaking: boolean) => void
-  /** Independent streaming signals (v0.4): generation and playback. */
+  /** Independent streaming signals: audio generating vs actually playing. */
   onSpeechSignals?: (generating: boolean, playing: boolean) => void
+  onPausedChange?: (paused: boolean) => void
+  /** The message currently being spoken (manual or automatic), or null. */
+  onActiveMessage?: (messageId: string | null) => void
   onPerf?: (summary: SpeechPerfSummary) => void
   /** Per-session failure; the full assistant text stays visible. */
   onSessionError?: (requestId: string, message: string) => void
+  /** Audio pipeline problems (unlock, silent PCM, overflow). */
+  onAudioIssue?: (requestId: string, reason: AudioQueueErrorReason | 'load', message: string) => void
 }
 
 /** Backpressure gate: at most this many unplayed audio chunks ahead. */
@@ -60,8 +77,22 @@ interface RendererSession {
   gapCount: number
   lastChunkAt: number | null
   lastAudioMs: number
+  manual: boolean
   done: Promise<void>
   resolveDone: () => void
+}
+
+/**
+ * Lifecycle record for a request whose session has not started yet (model
+ * loading / RAM gate in flight). Text and finish requests are preserved in
+ * arrival order and consumed when the session starts.
+ */
+interface PendingRequest {
+  requestId: string
+  bufferedText: string
+  finishRequested: boolean
+  cancelled: boolean
+  startPromise: Promise<void> | null
 }
 
 export class TextToSpeech {
@@ -75,12 +106,13 @@ export class TextToSpeech {
   private loadWaiter: Promise<string[]> | null = null
 
   private sessions = new Map<string, RendererSession>()
-  private queue = new AudioQueue()
+  private pendingRequests = new Map<string, PendingRequest>()
+  private queue: AudioQueue
   private generating = false
   private playing = false
+  private paused = false
+  private activeMessageId: string | null = null
   private pendingGenerate = new Map<string, (wav: ArrayBuffer | Error) => void>()
-  /** Text that arrived before startStream finished (race-free feeding). */
-  private pendingIntro = new Map<string, string>()
 
   constructor(audioContextFactory?: () => QueueAudioContext | null) {
     this.queue = new AudioQueue(audioContextFactory)
@@ -104,6 +136,26 @@ export class TextToSpeech {
       },
       onDrained: (requestId) => {
         this.maybeComplete(requestId)
+      },
+      onPausedChange: (paused) => {
+        this.paused = paused
+        this.emit('onPausedChange', paused)
+      },
+      onAudioError: (requestId, reason, message) => {
+        this.emit('onAudioIssue', requestId, reason, message)
+        if (reason === 'queue-overflow' || reason === 'pcm-silent') {
+          // The playback session is broken — fail it clearly instead of
+          // leaving a stuck "generating" state.
+          if (this.sessions.has(requestId)) {
+            this.completeSession(requestId)
+            this.emit('onSessionError', requestId, message)
+          }
+        }
+      },
+      onPcmIssue: (requestId, reason) => {
+        // Silent PCM is surfaced via onAudioError('pcm-silent') — don't double-emit.
+        if (reason === 'silent') return
+        this.emit('onAudioIssue', requestId, 'pcm-invalid', `PCM issue: ${reason}`)
       }
     })
   }
@@ -116,10 +168,7 @@ export class TextToSpeech {
     }
   }
 
-  private emit<K extends keyof TtsEvents>(
-    key: K,
-    ...args: Parameters<NonNullable<TtsEvents[K]>>
-  ): void {
+  private emit<K extends keyof TtsEvents>(key: K, ...args: Parameters<NonNullable<TtsEvents[K]>>): void {
     for (const l of this.listeners) {
       const fn = l[key] as ((...a: unknown[]) => void) | undefined
       fn?.(...(args as unknown[]))
@@ -127,10 +176,9 @@ export class TextToSpeech {
   }
 
   private setSignals(): void {
-    const generating = this.generating
-    const playing = this.playing
-    this.emit('onSpeechSignals', generating, playing)
-    this.emit('onSpeakingChange', playing)
+    this.emit('onSpeechSignals', this.generating, this.playing)
+    this.emit('onSpeakingChange', this.playing)
+    this.emit('onActiveMessage', this.activeMessageId)
   }
 
   private setGenerating(value: boolean): void {
@@ -143,6 +191,13 @@ export class TextToSpeech {
   private setPlaying(value: boolean): void {
     if (this.playing !== value) {
       this.playing = value
+      this.setSignals()
+    }
+  }
+
+  private setActiveMessage(id: string | null): void {
+    if (this.activeMessageId !== id) {
+      this.activeMessageId = id
       this.setSignals()
     }
   }
@@ -256,7 +311,7 @@ export class TextToSpeech {
     session.lastChunkAt = now
     session.lastAudioMs = audioMs
     const accepted = this.queue.enqueue({ requestId, seq, samples, sampleRate })
-    if (!accepted) session.chunksQueued -= 1
+    if (!accepted) session.chunksQueued -= 1 // rejected with a diagnostic (invalid PCM)
     this.pump(requestId)
   }
 
@@ -305,31 +360,67 @@ export class TextToSpeech {
     return this.state === 'ready'
   }
 
+  // ------------------------------------------------------- audio unlock
+
+  /**
+   * USER-GESTURE AUDIO UNLOCK — call from real interaction handlers (Send,
+   * mic Stop, Test Voice, Read Aloud) BEFORE the async response begins.
+   * Returns whether playback can actually start.
+   */
+  async prepareAudioFromGesture(): Promise<boolean> {
+    return this.queue.prepareAudioFromGesture()
+  }
+
   // -------------------------------------------------------------- streaming
 
   /**
-   * Start a speech session for one assistant response. Cancels any previous
-   * session first (a new response always wins). Idempotent per requestId.
-   * Resolves once the session is registered — NOT when speech finishes
-   * (never blocks the text path).
+   * Start a speech session for one assistant response. Idempotent per
+   * requestId (single-flight: concurrent calls share one startup promise).
+   * Any pending text/finish recorded before startup is consumed here.
    */
   async startStream(requestId: string, voice: string, speed: number): Promise<void> {
-    if (this.isStreaming(requestId)) return
-    this.cancelAll('new-response')
+    const existing = this.sessions.get(requestId)
+    if (existing) return
+    const inFlight = this.pendingRequests.get(requestId)
+    if (inFlight?.startPromise) return inFlight.startPromise
+
+    const record: PendingRequest = inFlight ?? {
+      requestId,
+      bufferedText: '',
+      finishRequested: false,
+      cancelled: false,
+      startPromise: null
+    }
+    const promise = this.doStartStream(record, voice, speed)
+    record.startPromise = promise
+    this.pendingRequests.set(requestId, record)
+    try {
+      await promise
+    } finally {
+      const current = this.pendingRequests.get(requestId)
+      if (current && current.startPromise === promise) {
+        current.startPromise = null
+        if (this.sessions.has(requestId)) this.pendingRequests.delete(requestId)
+      }
+    }
+  }
+
+  private async doStartStream(record: PendingRequest, voice: string, speed: number): Promise<void> {
+    this.cancelAll('new-response', { keepRecordFor: record.requestId })
     await this.ensureLoaded()
     if (this.state !== 'ready') throw new Error('Voice engine is not ready')
-    if (this.isStreaming(requestId)) return // raced with a concurrent start
+    if (record.cancelled || this.sessions.has(record.requestId)) return // superseded meanwhile
     let resolveDone = (): void => undefined
     const done = new Promise<void>((resolve) => {
       resolveDone = resolve
     })
     const session: RendererSession = {
-      requestId,
+      requestId: record.requestId,
       startedAt: Date.now(),
-      bufferedText: this.pendingIntro.get(requestId) ?? '',
+      bufferedText: record.bufferedText,
       sentAny: false,
       sentFinish: false,
-      finishRequested: false,
+      finishRequested: record.finishRequested,
       streamFinished: false,
       cancelled: false,
       chunksQueued: 0,
@@ -344,14 +435,18 @@ export class TextToSpeech {
       gapCount: 0,
       lastChunkAt: null,
       lastAudioMs: 0,
+      manual: false,
       done,
       resolveDone
     }
-    this.sessions.set(requestId, session)
-    this.pendingIntro.delete(requestId)
-    this.queue.begin(requestId)
-    this.send({ type: 'start-stream', requestId, voice, speed })
+    this.sessions.set(record.requestId, session)
+    this.queue.begin(record.requestId)
+    this.send({ type: 'start-stream', requestId: record.requestId, voice, speed })
+    this.setActiveMessage(record.requestId)
     this.setGenerating(true)
+    // Text/finish that arrived while loading is processed now, in order.
+    if (session.bufferedText.length > 0) this.pump(record.requestId)
+    if (session.finishRequested) this.finishStream(record.requestId)
   }
 
   /** Whether a live streaming session exists for this response id. */
@@ -361,26 +456,42 @@ export class TextToSpeech {
 
   /**
    * Feed an incoming text chunk. Non-blocking and order-preserving: text is
-   * buffered when the audio queue is full (backpressure) — nothing is ever
-   * dropped or spoken out of order.
+   * buffered (here before startup, in the session afterwards) when the audio
+   * queue is full — nothing is ever dropped or spoken out of order.
    */
   pushText(requestId: string, text: string): void {
     const session = this.sessions.get(requestId)
-    if (!session || session.cancelled) {
-      if (!session) {
-        // Text arrived before startStream completed — keep it, never drop it.
-        this.pendingIntro.set(requestId, (this.pendingIntro.get(requestId) ?? '') + text)
-      }
+    if (!session) {
+      // Text arrived before startStream completed — keep it in order.
+      const record = this.getOrCreateRecord(requestId)
+      record.bufferedText += text
       return
     }
+    if (session.cancelled) return
     session.bufferedText += text
     this.pump(requestId)
+  }
+
+  private getOrCreateRecord(requestId: string): PendingRequest {
+    let record = this.pendingRequests.get(requestId)
+    if (!record) {
+      record = { requestId, bufferedText: '', finishRequested: false, cancelled: false, startPromise: null }
+      this.pendingRequests.set(requestId, record)
+    }
+    return record
   }
 
   /** Flush the remaining text and let the worker end the stream. */
   finishStream(requestId: string): void {
     const session = this.sessions.get(requestId)
-    if (!session || session.cancelled) return
+    if (!session) {
+      // Finish BEFORE startup: preserve it — the session finishes as soon as
+      // it starts (final partial sentence is flushed by the worker).
+      const record = this.getOrCreateRecord(requestId)
+      record.finishRequested = true
+      return
+    }
+    if (session.cancelled) return
     session.finishRequested = true
     this.pump(requestId)
   }
@@ -440,6 +551,7 @@ export class TextToSpeech {
     if (this.sessions.size === 0) {
       this.setPlaying(false)
       this.setGenerating(false)
+      this.setActiveMessage(null)
     }
     session.resolveDone()
   }
@@ -450,7 +562,7 @@ export class TextToSpeech {
    * generating. Stale chunks that finish after this call are dropped by
    * requestId (both here and in the queue).
    */
-  cancelAll(_reason = 'cancel'): void {
+  cancelAll(_reason = 'cancel', opts?: { keepRecordFor?: string }): void {
     const hadSessions = this.sessions.size > 0
     for (const [id, session] of this.sessions) {
       session.cancelled = true
@@ -458,17 +570,66 @@ export class TextToSpeech {
       session.resolveDone()
     }
     this.sessions.clear()
-    for (const id of [...this.pendingIntro.keys()]) this.pendingIntro.delete(id)
+    for (const [id, record] of [...this.pendingRequests]) {
+      if (id !== opts?.keepRecordFor) {
+        record.cancelled = true
+        this.pendingRequests.delete(id)
+      }
+    }
     this.queue.stopAll()
     if (hadSessions) {
       this.setPlaying(false)
       this.setGenerating(false)
+      this.setActiveMessage(null)
     }
   }
 
   /** Legacy name kept for existing call sites (chat stop / pause). */
   stopPlayback(): void {
     this.cancelAll('stop-playback')
+  }
+
+  // ---------------------------------------------------------- read aloud
+
+  /**
+   * Manual Read Aloud for a COMPLETED assistant message. Replaces whatever
+   * is currently spoken (automatic or another manual session) and plays the
+   * selected message from the beginning, using the shared engine.
+   */
+  async readAloud(messageId: string, text: string, voice: string, speed: number): Promise<void> {
+    if (text.trim().length === 0) return
+    // Always restart from the beginning — including replays of the message
+    // that is currently being spoken automatically.
+    this.cancelAll('read-aloud')
+    await this.startStream(messageId, voice, speed)
+    const session = this.sessions.get(messageId)
+    if (session) session.manual = true
+    this.pushText(messageId, text)
+    this.finishStream(messageId)
+    return this.sessionDone(messageId)
+  }
+
+  /** Actual pause via AudioContext suspend — queue position is preserved. */
+  async pausePlayback(): Promise<boolean> {
+    return this.queue.pausePlayback()
+  }
+
+  /** Resume after pause. */
+  async resumePlayback(): Promise<boolean> {
+    return this.queue.resumePlayback()
+  }
+
+  isPaused(): boolean {
+    return this.paused
+  }
+
+  /** The message currently being spoken (manual or automatic). */
+  get speakingMessageId(): string | null {
+    return this.activeMessageId
+  }
+
+  isMessagePlaying(messageId: string): boolean {
+    return this.activeMessageId === messageId && this.playing
   }
 
   // ------------------------------------------------------------ convenience
@@ -493,11 +654,33 @@ export class TextToSpeech {
     })
   }
 
+  /** Observable diagnostics for Test Voice and dev tools (magnitudes only). */
+  diagnostics(): {
+    modelState: TtsState
+    device: TtsDevice | null
+    generating: boolean
+    playing: boolean
+    paused: boolean
+    activeMessageId: string | null
+    audio: ReturnType<AudioQueue['diagnostics']>
+  } {
+    return {
+      modelState: this.state,
+      device: this.device,
+      generating: this.generating,
+      playing: this.playing,
+      paused: this.paused,
+      activeMessageId: this.activeMessageId,
+      audio: this.queue.diagnostics()
+    }
+  }
+
   dispose(): void {
     this.cancelAll('dispose')
     this.send({ type: 'dispose' })
     this.worker?.terminate()
     this.worker = null
     this.state = 'idle'
+    void this.queue.close()
   }
 }

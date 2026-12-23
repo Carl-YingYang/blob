@@ -6,6 +6,7 @@ import { canTransition } from '@shared/constants'
 import type {
   ActiveWindowContext,
   ChatMessage,
+  CloudCredentialInfo,
   CompanionState,
   DownloadProgressInfo,
   HealthReport,
@@ -15,6 +16,7 @@ import type {
   Settings
 } from '@shared/types'
 import type { TagModelLite } from '@preload/api-types'
+import type { DictationSnapshot } from './services/speech/dictation'
 
 export type MicPhase =
   | 'ready'
@@ -45,6 +47,14 @@ export interface AppState {
   /** v0.4: independent speech signals (audio streaming vs playback). */
   speechGenerating: boolean
   speechPlaying: boolean
+  /** v0.5: actual pause state of audio playback (context suspend). */
+  speechPaused: boolean
+  /** v0.5: the assistant message currently being spoken (auto or Read Aloud). */
+  speakingMessageId: string | null
+  /** v0.5: live dictation snapshot (partial/stable transcript, level, phase). */
+  dictation: DictationSnapshot | null
+  /** v0.5: fetched cloud credential statuses for provider-aware status lines. */
+  cloudCredentials: CloudCredentialInfo[] | null
   // v0.2
   dashboardTab: 'home' | 'chat' | 'setup' | 'settings'
   llm: LlmStateInfo | null
@@ -72,6 +82,10 @@ export const store = createStore<AppState>({
   speaking: false,
   speechGenerating: false,
   speechPlaying: false,
+  speechPaused: false,
+  speakingMessageId: null,
+  dictation: null,
+  cloudCredentials: null,
   dashboardTab: 'home',
   llm: null,
   llmDownload: null,
